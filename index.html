@@ -1429,14 +1429,14 @@ function openLocator(b){
   shelfPs.forEach((x, i) => {
     const fs = W / x.w; fx.drawImage(x.cv, 0, oy, W, hs[i]);
     fx.fillStyle = "rgba(0,0,0,.35)"; fx.fillRect(0, oy, W, hs[i]);
-    if (shelfPs.length > 1){ fx.font = "bold 28px sans-serif"; fx.fillStyle = "rgba(0,0,0,.6)"; fx.fillRect(8, oy + 8, 110, 40); fx.fillStyle = "#fff"; fx.fillText(photoLabel(x), 16, oy + 38); }
+    if (shelfPs.length > 1){ fx.font = "bold 46px sans-serif"; fx.fillStyle = "rgba(0,0,0,.6)"; fx.fillRect(8, oy + 8, 180, 62); fx.fillStyle = "#fff"; fx.fillText(photoLabel(x), 20, oy + 56); }
     if (x === p && b.box) mark = {fs, oy};
     oy += hs[i] + GAP;
   });
   if (mark){
     const {fs, oy: y0} = mark, bx = b.box.x1*fs, by = y0 + b.box.y1*fs, bw = (b.box.x2-b.box.x1)*fs, bh = (b.box.y2-b.box.y1)*fs;
     fx.drawImage(p.cv, b.box.x1, b.box.y1, b.box.x2-b.box.x1, b.box.y2-b.box.y1, bx, by, bw, bh);
-    fx.lineWidth = 5; fx.strokeStyle = "#ff3b30"; fx.strokeRect(bx, by, bw, bh);
+    fx.lineWidth = 9; fx.strokeStyle = "#ff3b30"; fx.strokeRect(bx, by, bw, bh);
   }
   // 拡大：本の周り（左右に数冊分、上下は段の高さくらい）
   if (b.box){
@@ -1450,9 +1450,24 @@ function openLocator(b){
     zx.strokeRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
   } else zc.style.display = "none";
   $("#locZoomLabel").style.display = zc.style.display;
+  fc.style.width = "100%"; fc.style.margin = "";
   $("#locator").classList.add("open");
-  $("#locator .locsheet").scrollTop = 0;
+  const sh = $("#locator .locsheet"); sh.scrollTop = 0;
+  // 開いた時に棚全体が1画面に収まる大きさにする（下に「拡大」の見出しが少しのぞく程度）
+  fitLocFull();
 }
+function fitLocFull(){
+  const fc = $("#locFull"), sh = $("#locator .locsheet");
+  if (!fc.width || !fc.height) return;
+  const vh = (window.visualViewport ? visualViewport.height : window.innerHeight);
+  const sheetMax = Math.min(vh * 0.94, vh - 100);
+  const top = fc.getBoundingClientRect().top - sh.getBoundingClientRect().top;
+  const avail = Math.max(160, sheetMax - top - 40);
+  const fullW = sh.clientWidth - 24;
+  const w = Math.min(fullW, avail * fc.width / fc.height);
+  fc.style.width = Math.floor(w) + "px"; fc.style.margin = "0 auto";
+}
+window.addEventListener("resize", () => { if ($("#locator").classList.contains("open")) fitLocFull(); });
 $("#locClose").onclick = () => $("#locator").classList.remove("open");
 $("#locator").onclick = e => { if (e.target.id === "locator") $("#locator").classList.remove("open"); };
 
