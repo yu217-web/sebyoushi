@@ -159,6 +159,7 @@
   .done{width:100%;margin-top:14px;background:var(--green);color:#fff;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700}
   .box.newlow{background:#fff3e0;border:2px solid #f57c00} .box.newlow span{color:#e65100;font-weight:700} .box.newlow b{color:#e65100}
   .cand .cpr{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-top:2px} .cand .cpr.good{color:#1b8a3a;font-weight:700}
+  .buyToday{background:#eef7f0;border:1px solid #b9dcc3;border-radius:12px;padding:10px 12px;margin-bottom:12px} .bsT{font-weight:700;font-size:14px;margin-bottom:6px} .bsRow{display:flex;gap:8px} .bsRow>div{flex:1} .bsRow span{display:block;font-size:11px;color:var(--muted)} .bsRow b{font-size:18px} .bsRow b.plus{color:#1b8a3a} .bsRow b.minus{color:#c62828}
 </style>
 </head>
 <body>
@@ -224,6 +225,7 @@
   <div class="lvbtns"><button id="liveShot">読めない時：今の画面で読む</button><button id="livePhoto">📷 写真で撮る</button><button id="liveClose">✕ やめる</button></div></div>
 <div id="bookSheet"><div class="bsin"><div class="bshead"><button id="bsList">一覧のこの本へ</button><button id="bsClose">✕ 閉じる</button></div><div id="bsBody"></div></div></div>
 <div id="settings"><div class="sheet">
+  <div id="buyToday" class="buyToday"></div>
   <h2 style="font-size:17px;margin:0">設定</h2>
   <div class="field"><label>ヒットにする利益（円以上）</label><input id="fProfit" type="number" inputmode="numeric"></div>
   <div class="field"><label>ランキングの上限（位以内、0で条件なし）</label><input id="fRank" type="number" inputmode="numeric"></div>
@@ -325,6 +327,30 @@ $("#prevShelf").onclick = () => {
 const readQ = [], lookQ = []; let readRun = 0, lookRun = 0;
 const store = (() => { try { return JSON.parse(localStorage.getItem("bbs_marks") || "{}"); } catch { return {}; } })();
 const saveStore = () => { try { localStorage.setItem("bbs_marks", JSON.stringify(store)); } catch {} };
+/* 仕入れた記録（日付ごとの冊数・見込み利益を出すため）。{key: {at, asin, title, id, cost, price, profit}} */
+let buyLog = (() => { try { return JSON.parse(localStorage.getItem("bbs_buylog") || "{}"); } catch { return {}; } })();
+const saveBuyLog = () => { try { localStorage.setItem("bbs_buylog", JSON.stringify(buyLog)); } catch {} };
+function buyPrice(b){ return b.sell != null ? b.sell : sellPrice(b); }
+function markBought(b, on){
+  const key = b.id + ":" + b.asin;
+  if (on){ const price = buyPrice(b); buyLog[key] = {at: Date.now(), asin: b.asin, title: b.title || b.t, id: b.id, cost: b.cost || 0, price, profit: profitOf(b, price)}; }
+  else { delete buyLog[key]; for (const k in buyLog) if (buyLog[k].asin === b.asin && k.endsWith(":" + b.asin) && sameDay(buyLog[k].at, Date.now())) delete buyLog[k]; }
+  saveBuyLog(); saveSoon();
+}
+const sameDay = (a, c) => { const x = new Date(a), y = new Date(c); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); };
+/* その日の仕入れ冊数と見込み利益（カードの仕入れ値・出品価格を後から直したら、それも反映） */
+function buyStats(day){
+  let n = 0, profit = 0, cost = 0;
+  const byId = {}; photos.forEach(p => p.books.forEach(b => byId[b.id + ":" + b.asin] = b));
+  for (const k in buyLog){ const e = buyLog[k]; if (!sameDay(e.at, day)) continue;
+    const b = byId[k]; const pr = b ? profitOf(b, buyPrice(b)) : e.profit;
+    n++; profit += pr || 0; cost += b ? (b.cost || 0) : (e.cost || 0); }
+  return {n, profit: Math.round(profit), cost};
+}
+function paintBuyStats(){
+  const t = buyStats(Date.now());
+  $("#buyToday").innerHTML = '<div class="bsT">今日の仕入れ</div><div class="bsRow"><div><span>冊数</span><b>' + t.n + '冊</b></div><div><span>見込み利益</span><b class="' + (t.profit >= 0 ? "plus" : "minus") + '">' + yen(t.profit) + '</b></div><div><span>仕入れ額</span><b>' + yen(t.cost) + '</b></div></div>';
+}
 
 /* ---------- settings ---------- */
 function bindSeg(id, key, conv){
@@ -336,7 +362,7 @@ function bindSeg(id, key, conv){
 const str = v => v, bool = v => v === "true";
 function paintSettings(){ ["#accSeg","#noSellerSeg","#modelSeg","#gridSeg"].forEach(id => $(id)._paint()); }
 bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#gridSeg","grid",str);
-$("#openSettings").onclick = () => { $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; $("#fInbound").value=S.inbound; paintSettings(); $("#settings").classList.add("open"); };
+$("#openSettings").onclick = () => { paintBuyStats(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; $("#fInbound").value=S.inbound; paintSettings(); $("#settings").classList.add("open"); };
 $("#closeSettings").onclick = async () => {
   S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0; S.inbound=+$("#fInbound").value||0;
   syncCosts(); $("#settings").classList.remove("open"); renderAll(); saveSoon();
@@ -410,7 +436,7 @@ async function uploadPhoto(p){
 }
 function snapshot(){
   return {
-    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(),
+    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog,
     photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null})),
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
@@ -482,6 +508,7 @@ const restored = (async () => {
       const b = Object.assign({}, o); delete b.pid; delete b.recheck; b.photo = p; p.books.push(b);
     }
     seq = st.seq || 0; shelfNo = st.shelfNo || 1;
+    if (st.buyLog){ for (const k in st.buyLog) if (!buyLog[k]) buyLog[k] = st.buyLog[k]; saveBuyLog(); } // 別のスマホで付けた「仕入れた」も合わせる
     cur = photos.filter(p => p.shelf === shelfNo).pop() || photos.find(p => p.id === st.curId) || photos[photos.length-1] || null;
     let resumed = 0;
     for (const p of photos){
@@ -1212,7 +1239,8 @@ function updateCard(b){
   si.onchange = () => { const v = Number(si.value); if (si.value === "" || !(v > 0)) delete b.sell; else b.sell = Math.round(v); b.pinned = true; saveSoon(); updateCard(b); renderAll(); };
   const scl = el._body.querySelector(".sclear"); if (scl) scl.onclick = () => { delete b.sell; saveSoon(); updateCard(b); renderAll(); };
   el._body.querySelector(".later").onclick = () => { store[b.asin] = store[b.asin] === "later" ? undefined : "later"; saveStore(); renderAll(); };
-  el._body.querySelector(".bought").onclick = () => { store[b.asin] = store[b.asin] === "bought" ? undefined : "bought"; saveStore(); renderAll(); };
+  el._body.querySelector(".bought").onclick = () => { const on = store[b.asin] !== "bought"; store[b.asin] = on ? "bought" : undefined; saveStore(); markBought(b, on); renderAll();
+    if (on) showInfo("仕入れた：今日 " + buyStats(Date.now()).n + "冊・見込み利益 " + yen(buyStats(Date.now()).profit)); };
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curViewShelf()) viewShelf = b.photo.shelf; renderAll();
