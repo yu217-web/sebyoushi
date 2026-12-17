@@ -232,7 +232,6 @@
   <div class="field"><label>ヒットにする利益（円以上）</label><input id="fProfit" type="number" inputmode="numeric"></div>
   <div class="field"><label>ランキングの上限（位以内、0で条件なし）</label><input id="fRank" type="number" inputmode="numeric"></div>
   <div class="field"><label>仕入れ値の初期値（円）</label><input id="fCost" type="number" inputmode="numeric"></div>
-  <div class="field"><label>FBA納品の送料など（1冊あたり・円）</label><input id="fInbound" type="number" inputmode="numeric"></div>
   <div class="field"><label>ヒット判定に使う中古価格</label>
     <div class="seg" id="accSeg"><button data-v="true">「可」を除いた最安</button><button data-v="false">すべての中古の最安</button></div></div>
   <div class="field"><label>中古の出品者がいない商品・価格データがない商品</label>
@@ -364,10 +363,10 @@ function bindSeg(id, key, conv){
 const str = v => v, bool = v => v === "true";
 function paintSettings(){ ["#accSeg","#noSellerSeg","#modelSeg","#gridSeg"].forEach(id => $(id)._paint()); }
 bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#gridSeg","grid",str);
-$("#openSettings").onclick = () => { paintBuyStats(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; $("#fInbound").value=S.inbound; paintSettings(); $("#settings").classList.add("open"); };
+$("#openSettings").onclick = () => { paintBuyStats(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; paintSettings(); $("#settings").classList.add("open"); };
 $("#xSettings").onclick = () => $("#closeSettings").click();
 $("#closeSettings").onclick = async () => {
-  S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0; S.inbound=+$("#fInbound").value||0;
+  S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0;
   syncCosts(); $("#settings").classList.remove("open"); renderAll(); saveSoon();
   try { S = await call("saveSettings", S); } catch(e) {}
 };
@@ -940,7 +939,8 @@ function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook ==
 
 /* ---------- profit ---------- */
 function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 80 + 300; return b.fees + 0.15 * (price - (b.feeBase || price)); }
-function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - (S.inbound||0); }
+function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - INBOUND; }
+const INBOUND = 50; // FBA納品の送料など（1冊あたり）。設定欄はなくし、いつも50円で計算する（2026-12-17）
 function usedPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
 /* 利益計算に使う価格：中古（良い以上）の最安。ただし新品の方が安ければ新品の最安 */
 function newIsCheapest(b){ const u = usedPrice(b); return b.priceNew != null && (u == null || b.priceNew < u); }
