@@ -1540,8 +1540,7 @@ function markVerified(b, extra){
 }
 async function onScan(code){
   let i10 = null, pre = null;
-  // ブックオフの値札から読めた税込価格は、その本の仕入れ値にする
-  const storePrice = /^00\d{8}$/.test(code) ? (lastStorePrice[code] || null) : null;
+  const storePrice = null; // 値札の値段を仕入れ値に入れる機能は使わない（2026-12-17 ユーザーの希望）
   const mv = (b, extra) => { if (storePrice){ b.cost = storePrice; b.costManual = true; saveSoon(); }
     return mv(b, (extra || "") + (storePrice ? '<div class="note">値札の値段 ' + yen(storePrice) + " を仕入れ値にしました。</div>" : "")); };
   if (/^00\d{8}$/.test(code)){
