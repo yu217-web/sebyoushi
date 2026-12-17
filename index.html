@@ -383,9 +383,29 @@ $("#closeSettings").onclick = async () => {
 /* 設定の仕入れ値を、カードで手入力していない本すべてに合わせる（設定を変えた時・ツールを開いた時） */
 function syncCosts(){
   for (const p of photos) for (const b of p.books){
-    if (b.costManual == null) b.costManual = b.cost != null && b.cost !== 110 && b.cost !== S.cost; // 以前に手入力した値は残す
-    if (!b.costManual) b.cost = S.cost;
+    if (b.costManual == null) b.costManual = b.cost != null && b.cost !== 110 && b.cost !== 800 && b.cost !== S.cost; // 以前に手入力した値は残す
+    if (!b.costManual) b.cost = autoCost(b);
   }
+}
+/* 本の種類・ジャンルで決まる仕入れ値（2026-12-17 ユーザーの決めたルール）
+ *  文庫・新書 → 500円 ／ 手芸・クラフト（編み物・刺繍・工芸・洋裁・和裁・パッチワーク・手芸）→ 600円 ／ 占い → 600円 ／ それ以外 → 設定の仕入れ値（800円） */
+async function fillGenres(){
+  const need = photos.flatMap(p => p.books).filter(b => b.asin && b.genre === undefined);
+  const asins = [...new Set(need.map(b => b.asin))];
+  for (let i = 0; i < asins.length; i += 20){
+    let r = null; try { r = await call("genresByAsins", asins.slice(i, i + 20)); } catch (e) { r = null; }
+    if (!r) continue;
+    need.forEach(b => { if (r[b.asin]) b.genre = r[b.asin]; });
+  }
+  if (settingsLoaded) syncCosts(); saveSoon(); renderAll();
+}
+function autoCost(b){
+  const t = String(b.title || "");
+  if (/[（(][^）)]*(文庫|新書)/.test(t) || /(文庫|新書)\s*[)）]?\s*$/.test(t)) return 500;
+  const g = (b.genre || []).join("|");
+  if (/(^|>)手芸・クラフト(>|$|\|)/.test(g)) return 600;
+  if (/(^|>)占い(>|$|\|)/.test(g)) return 600;
+  return S.cost;
 }
 let settingsLoaded = false;
 (async () => { // サーバーの設定を読む（失敗したら数回やり直す。読めなければスマホの控えのまま）
@@ -554,6 +574,7 @@ const restored = (async () => {
     }
     hideBanner();
     if (settingsLoaded) syncCosts();
+    fillGenres(); // ジャンルがまだ分からない本は、ASINからジャンルだけ調べて仕入れ値を決め直す
     showInfo("前回のデータを復元しました（写真" + photos.length + "枚・" + photos.reduce((n,p) => n + p.books.length, 0) + "冊）" + (resumed ? "。途中だった読み取り・検索を続けます。" : "。"));
   } catch (e) { /* 復元できなくても新しく使える */ }
   finally {
@@ -802,9 +823,9 @@ async function chooseCand(b, c){
   const p = b.photo; renderAll();
   lookQ.push(async () => {
     try {
-      const res = await call("lookupAsins", [{id: b.id, asin: c.asin, title: c.title, image: c.image, rank: c.rank}]);
+      const res = await call("lookupAsins", [{id: b.id, asin: c.asin, title: c.title, image: c.image, rank: c.rank, genre: c.genre || null}]);
       const r = res[0]; ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error"].forEach(k => delete b[k]);
-      Object.assign(b, r); b.status = "done"; remember(b);
+      Object.assign(b, r); b.status = "done"; if (!b.costManual) b.cost = autoCost(b); remember(b);
     } catch (e) { showBanner(String(e.message || e)); }
     b.updating = false; renderAll();
   });
@@ -828,6 +849,7 @@ async function lookup(p, books){
     for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r);
       if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
     queuePrice(books.filter(b => b.status === "pricing"));
+    books.forEach(b => { if (!b.costManual && b.asin) b.cost = autoCost(b); });
     books.forEach(queueCands);
   } catch (e) {
     if (!books.some(b => b._retried)){ // 通信の失敗は1回だけ自動でやり直す
@@ -970,7 +992,7 @@ function noSeller(b){ return b.status === "done" && b.pv >= 3 && !b.error && b.p
 // 本は見つかったが、価格のデータが取れていない（Amazonが混み合っていた等）。見逃さないようにヒット一覧に出す
 function noData(b){ return b.status === "done" && !!b.asin && !noSeller(b) && (!!b.error || (b.priceUsed == null && b.priceUsedNoAcc == null && b.priceNew == null)); }
 /* 候補（上・下・続編・改訂版など）の中に利益商品があるか */
-function candProfit(b, c){ const x = Object.assign({}, c, {cost: b.cost}); return c.pv == null ? null : profitOf(x, sellPrice(x)); }
+function candProfit(b, c){ const x = Object.assign({}, c, {cost: b.costManual ? b.cost : autoCost(c)}); return c.pv == null ? null : profitOf(x, sellPrice(x)); }
 function candHit(b){
   if (!b.variant || !b.cands || b.chosen) return null;
   return b.cands.find(c => c.asin !== b.asin && c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && (c.rank == null || c.rank > S.rank))) || null;
@@ -1551,7 +1573,7 @@ function nw7At(runs, i, quiet){
 function locText(b){ positions(b.photo); return photoLabel(b.photo) + (b.row && b.row < 99 ? "・上から" + b.row + "段目・左から" + b.idx + "冊目" : ""); }
 function showScan(cls, html){ const r = $("#scanRes"); r.className = cls; r.innerHTML = '<button class="sx">✕</button>' + html; r.querySelector(".sx").onclick = () => { r.innerHTML = ""; r.className = ""; clearTarget(); updateBar(); }; updateBar(); }
 /* 正しい本だと分かった（選び直した・バーコードで照合した）→ その背表紙の読みの答えとして覚えてもらう */
-function remember(b){ if (b && b.asin && b.t) call("rememberChoice", [{t: b.t, a: b.a || "", v: b.v || "", asin: b.asin, title: b.title || "", image: b.image || ""}]).catch(() => {}); }
+function remember(b){ if (b && b.asin && b.t) call("rememberChoice", [{t: b.t, a: b.a || "", v: b.v || "", asin: b.asin, title: b.title || "", image: b.image || "", genre: b.genre || null}]).catch(() => {}); }
 function markVerified(b, extra){
   remember(b);
   b.verified = true; b.chosen = true; b.showCands = false; b.pinned = true; renderAll();
@@ -1592,7 +1614,7 @@ async function onScan(code){
   if (!r){ try { r = await call("lookupCode", code); } catch (e) { r = null; } }
   const head = '<span class="big">✕ 違う本です</span>' + (t ? '<div class="note">表示中の本：' + esc(t.title || t.t) + "</div>" : '<div class="note">ヒットした本の中にありません</div>');
   if (!r || !r.found) return showScan("ng", head + "<div>手に取った本：Amazonで見つかりませんでした（" + esc(code) + "）</div>");
-  r.cost = storePrice || S.cost;
+  r.cost = storePrice || autoCost(r);
   const pr = profitOf(r, sellPrice(r));
   showScan("ng", head +
     '<div class="srow">' + (r.image ? '<img src="' + esc(r.image) + '">' : "") + "<div><div class=\"note\">手に取った本</div><b>" + esc(r.title) + "</b><div>" + (r.rank ? r.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") +
@@ -1600,7 +1622,7 @@ async function onScan(code){
     '<div class="sbtns">' + (t ? '<button class="main rep">表示中の本をこの本に置き換える</button>' : "") + '<a href="' + keepaPage(r.asin) + '">Keepa</a></div>');
   if (t) $("#scanRes .rep").onclick = () => {
     ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","cands"].forEach(k => delete t[k]);
-    const keep = {id: t.id, photo: t.photo, el: t.el, box: t.box, t: t.t, a: t.a, pub: t.pub, v: t.v, conf: t.conf, cost: t.cost};
+    const keep = {id: t.id, photo: t.photo, el: t.el, box: t.box, t: t.t, a: t.a, pub: t.pub, v: t.v, conf: t.conf, cost: t.costManual ? t.cost : autoCost(r), costManual: t.costManual};
     delete t.sell; // 別の本に置き換えたら、入れた出品価格は消す
     Object.assign(t, r, keep, {status: "done", chosen: true});
     if (t.el && t.el._img){ t.el._img.remove(); t.el._img = null; }
