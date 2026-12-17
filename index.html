@@ -503,10 +503,13 @@ function snapshot(){
 }
 let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false, remoteOk = false;
 let savedLocal = null, savedDrive = null, driveErr = false;
+/* 保存は、読み取り・検索・価格調べの最中は間をあける（スマホ 5秒・ドライブ 20秒に1回）。終わったら、すぐ保存（2026-12-18） */
+function workBusy(){ return !!(readQ.length || lookQ.length || priceQ.length || readRun || lookRun || batchBusy || singleBusy); }
 function saveSoon(){
   if (restoring) return; dirty = true;
-  clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600);
-  if (!driveTimer) driveTimer = setTimeout(saveDrive, 3000);
+  const busy = workBusy();
+  if (!saveTimer || !busy){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, busy ? 5000 : 600); }
+  if (!driveTimer) driveTimer = setTimeout(saveDrive, busy ? 20000 : 3000);
 }
 async function saveNow(){
   clearTimeout(saveTimer); saveTimer = null;
