@@ -482,6 +482,8 @@ const restored = (async () => {
       const waiting = p.books.filter(b => b.status === "looking");
       for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(() => lookup(p, part)); resumed++; }
       p.books.forEach(b => { delete b._inPrice; });
+      p.books.forEach(b => { // 「ほぼ新品」の内訳が取れていなかった本を1回だけ取り直す（2026-12-17）
+        if (b.status === "done" && b.asin && !b._rsLN && b.priceUsed != null && b.offersUsed && !Object.keys(b.offersUsed).some(k => b.offersUsed[k])){ b._rsLN = true; b.status = "pricing"; } });
       const priceNg = p.books.filter(b => b.asin && (b.status === "pricing" || (b.status === "done" && b.error)));
       if (priceNg.length){ priceNg.forEach(b => delete b._pr); queuePrice(priceNg); resumed++; }
       if (p.tiles.some(t => !t.done)) resumed++;
