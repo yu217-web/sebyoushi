@@ -387,7 +387,7 @@ async function uploadPhoto(p){
 function snapshot(){
   return {
     v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(),
-    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo})),
+    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null})),
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
 }
@@ -589,6 +589,7 @@ function pump(){
 }
 
 async function readTile(p, t){
+  if (!p.tRead0) p.tRead0 = Date.now();
   const c = document.createElement("canvas");
   const sc = Math.min(1, 1568 / Math.max(t.w, t.h));
   c.width = Math.round(t.w*sc); c.height = Math.round(t.h*sc);
@@ -617,7 +618,7 @@ async function readTile(p, t){
   }
   const fresh = [];
   for (const o of (found || [])) { const b = addBook(p, t, o); if (b) fresh.push(b); }
-  t.done = true; p.read++;
+  t.done = true; p.read++; if (p.read >= p.tiles.length && !p.tReadEnd) p.tReadEnd = Date.now(); // かかった時間の記録
   if (fresh.length){ p.pendingLook++; lookQ.push(() => lookup(p, fresh)); }
   checkDone(p); renderAll(); pump();
 }
@@ -890,12 +891,17 @@ function paintViewer(){
   };
   const hits = cur.books.filter(b => b.status === "done" && isHit(b)).length;
   if (!cur.url){ $("#vinfo").innerHTML = '<span class="spinner"></span>棚の写真を読み込んでいます…（本と価格は前回のまま表示しています）'; return; }
+  // 進み具合（どこで時間がかかっているか分かるように、段階ごとに数と時間を出す）
+  const sec = t => Math.round((t - cur.t0) / 1000) + "秒";
+  const nb = cur.books.length, nLook = cur.books.filter(b => b.status === "looking").length, nPrice = cur.books.filter(b => b.status === "pricing" || b._inPrice).length;
+  const steps = (cur.tRead0 && cur.tRead0 - cur.t0 > 5000 ? "開始まで" + sec(cur.tRead0) + "・" : "") + "読み取り " + cur.read + "/" + cur.tiles.length + "区画" + (cur.tReadEnd ? "（" + sec(cur.tReadEnd) + "）" : "") +
+    "・本の検索 " + (nb - nLook) + "/" + nb + "冊・価格 " + (nb - nLook - nPrice) + "/" + nb + "冊" + (cur.t1 ? "" : "（" + sec(Date.now()) + "経過）");
   $("#vinfo").innerHTML = cur.t1
-    ? photoLabel(cur) + "：" + cur.books.length + "冊を読み取り、ヒット" + hits + "冊（" + ((cur.t1-cur.t0)/1000).toFixed(0) + "秒）。緑の枠がヒットです。" +
+    ? '<div class="note">' + steps + '</div>' + photoLabel(cur) + "：" + cur.books.length + "冊を読み取り、ヒット" + hits + "冊（" + ((cur.t1-cur.t0)/1000).toFixed(0) + "秒）。緑の枠がヒットです。" +
       (cur.cv && !cur.edgeRedo ? '<br><button class="redoEdge">写真の一番上・一番下の段を読み直す（約' + Math.max(1, Math.round(cur.tiles.filter(t => t.y <= 0 || t.y + t.h >= cur.h - 1).length * (S.model === "accurate" ? 2.2 : 0.1))) + '円）</button>' : "")
     : (cur.tiles.every(t => t.done)
-      ? '<span class="spinner"></span>Amazonの価格を確認しています…（背表紙の読み取りは済んでいるので、AIの料金はかかりません）'
-      : '<span class="spinner"></span>読み取り ' + cur.read + "/" + cur.tiles.length + "区画・価格を検索中… ヒットした本から下に出ます。");
+      ? '<span class="spinner"></span>' + steps + '<br>Amazonで検索しています（背表紙の読み取りは済んでいるので、AIの料金はかかりません）'
+      : '<span class="spinner"></span>' + steps + '<br>ヒットした本から下に出ます。');
 }
 // 写真の上端・下端にかかる区画だけ読み直す（端で切れた本を読み落としていたとき用。読み済みの本は重複しない）
 document.addEventListener("click", e => {
