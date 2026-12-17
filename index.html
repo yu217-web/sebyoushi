@@ -157,6 +157,7 @@
   .seg button.on{background:var(--ink);color:#fff;font-weight:700}
   .note{font-size:12px;color:var(--muted)}
   .done{width:100%;margin-top:14px;background:var(--green);color:#fff;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700}
+  .box.newlow{background:#fff3e0;border:2px solid #f57c00} .box.newlow span{color:#e65100;font-weight:700} .box.newlow b{color:#e65100}
 </style>
 </head>
 <body>
@@ -1146,7 +1147,7 @@ function updateCard(b){
     (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
     '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
     '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : sellBasisText(b) + "で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
-    '<div class="box"><span>新品</span><b>' + yen(b.priceNew) + '</b></div><div class="box"><span>中古（可以外の最安）</span><b>' + yen(b.priceUsedNoAcc) + "</b></div></div>" +
+    (newIsCheapest(b) ? '<div class="box newlow"><span>新品（最安）</span><b>' : '<div class="box"><span>新品</span><b>') + yen(b.priceNew) + '</b></div><div class="box"><span>中古（可以外の最安）</span><b>' + yen(b.priceUsedNoAcc) + "</b></div></div>" +
     '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + "</div>" +
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
