@@ -352,7 +352,7 @@ document.getElementById("reloadBtn").addEventListener("click", () => {
 document.getElementById("reloadNo").addEventListener("click", () => document.getElementById("reloadAsk").classList.remove("on"));
 document.getElementById("reloadAsk").addEventListener("click", e => { if (e.target.id === "reloadAsk") e.currentTarget.classList.remove("on"); });
 document.getElementById("reloadYes").addEventListener("click", e => {
-  if (e.currentTarget.getAttribute("href") === "#") { e.preventDefault(); location.reload(); }
+  if (e.currentTarget.getAttribute("href") === "#") { e.preventDefault(); if (IN_GAS) location.reload(); else location.replace(location.pathname + "?v=" + Date.now()); }
 });
 
 /* ---------- 保存と復元（画面が消えてもデータを残す） ---------- */
@@ -1446,6 +1446,7 @@ function openLocator(b){
     const sw = Math.min(cw, p.w-cx), sh = Math.min(ch, p.h-cy), zs = 1000 / sw;
     zc.width = Math.round(sw*zs); zc.height = Math.round(sh*zs); zc.style.display = "block";
     const zx = zc.getContext("2d"); zx.drawImage(p.cv, cx, cy, sw, sh, 0, 0, zc.width, zc.height);
+    zx.fillStyle = "rgba(255,30,20,.5)"; zx.fillRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
     zx.lineWidth = 6; zx.strokeStyle = "#ff3b30";
     zx.strokeRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
   } else zc.style.display = "none";
