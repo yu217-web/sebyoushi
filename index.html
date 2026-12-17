@@ -997,7 +997,8 @@ function titleMatch(read, title){
 function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook === 0 && !p.books.some(b => b.status === "pricing" || b._inPrice)){ p.t1 = Date.now(); } }
 
 /* ---------- profit ---------- */
-function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 140 + 330; // 概算（本の実際の手数料に近い数字） return b.fees + 0.15 * (price - (b.feeBase || price)); }
+// 手数料の概算は、本の実際の手数料に近い数字にする
+function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 140 + 330; return b.fees + 0.15 * (price - (b.feeBase || price)); }
 function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - INBOUND; }
 const INBOUND = 40; // FBA納品の送料など（1冊あたり）。設定欄はなくし、いつも40円で計算する（2026-12-17）
 function usedPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
