@@ -578,7 +578,7 @@ const restored = (async () => {
       p.books.forEach(b => { if (b.status === "done" && !b._rsV && !b.variant && !b.chosen && !b.verified && !b._manual && b.asin && hasVariantWord(b.title)){ b._rsV = true; b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
       const waiting = p.books.filter(b => b.status === "looking");
-      for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(() => lookup(p, part)); resumed++; }
+      for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(tag(p, () => lookup(p, part))); resumed++; }
       p.books.forEach(b => { delete b._inPrice; });
       p.books.forEach(b => { (b.cands || []).forEach(c => delete c._q); });
       p.books.forEach(b => { // 「ほぼ新品」の内訳が取れていなかった本を1回だけ取り直す（2026-12-17）
@@ -617,7 +617,7 @@ async function loadRestoredPhotos(){
     p.url = img.src; p.cv = cv;
     if (k < 1) cv.toBlob(bl => { if (!bl) return; const old = p.url; p.url = URL.createObjectURL(bl); renderAll(); setTimeout(() => URL.revokeObjectURL(old), 3000); }, "image/jpeg", 0.9);
     p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
-    for (const t of p.tiles) if (!t.done) readQ.push(() => readTile(p, t)); // 途中だった読み取りを続ける
+    for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける
     if (!p.backedUp) uploadPhoto(p);
     renderAll(); pump();
   };
@@ -701,7 +701,7 @@ async function addPhoto(file){
   const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: shelfNo, no: photos.filter(x => x.shelf === shelfNo).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
   photos.push(p); cur = p; if (viewShelf !== shelfNo) { viewShelf = null; list_reset(); } paintShelfBar();
   await savePhotoImage(p);
-  tiles.forEach(t => readQ.push(() => readTile(p, t)));
+  tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
   pump(); renderAll(); warnLowCredit();
 }
 /* 従来の区切り：上下を大きく重ねる（本の高さが重なりより長いと、区切りで切れて読めない本が出る） */
@@ -758,9 +758,12 @@ function warnLowCredit(){ // 残りの目安が$1を切ったら、30分に1回�
   }).catch(() => {});
 }
 
+/* 撮った順に進める：先に撮った写真（番号の小さい写真）の仕事から先にやる。印のない仕事（候補を選んだときなど）は最優先（2026-12-18） */
+function tag(p, fn){ fn._pid = p ? p.id : 0; return fn; }
+function takeFirst(Q){ let k = 0; for (let i = 1; i < Q.length; i++) if ((Q[i]._pid || 0) < (Q[k]._pid || 0)) k = i; return Q.splice(k, 1)[0]; }
 function pump(){
-  while (!halted && !noCredit && readRun < (probing ? 1 : 14) && readQ.length){ const j = readQ.shift(); readRun++; j().finally(() => { readRun--; pump(); }); }
-  while (!halted && lookRun < 3 && lookQ.length){ const j = lookQ.shift(); lookRun++; j().finally(() => { lookRun--; pump(); }); }
+  while (!halted && !noCredit && readRun < (probing ? 1 : 14) && readQ.length){ const j = takeFirst(readQ); readRun++; j().finally(() => { readRun--; pump(); }); }
+  while (!halted && lookRun < 3 && lookQ.length){ const j = takeFirst(lookQ); lookRun++; j().finally(() => { lookRun--; pump(); }); }
 }
 
 async function readTile(p, t){
@@ -775,7 +778,7 @@ async function readTile(p, t){
   catch (e) {
     const msg = String(e.message || e);
     if (/クレジット切れ/.test(msg)) { // このタイルは未完了のまま残し、チャージ後に続きから読む
-      readQ.unshift(() => readTile(p, t)); // 列に戻して、チャージ確認後に自動で読み直す
+      readQ.unshift(tag(p, () => readTile(p, t))); // 列に戻して、チャージ確認後に自動で読み直す
       if (probing){ probing = false; noCredit = true; saveNow(); renderAll(); return; } // まだチャージされていない
       noCredit = true; creditBanner(msg + "（チャージすると自動で続きを読み始めます）", "#c62828", "#fff", true); // 読み取りだけ止める。Amazon検索は続ける
       startCreditWatch(); saveNow(); renderAll(); return;
@@ -783,7 +786,7 @@ async function readTile(p, t){
     if (/APIキー|CLAUDE_API_KEY|401/i.test(msg)){ showBanner(msg); halted = true; }
     else if ((t._try || 0) < 3){ // 混雑(429/529)や通信の失敗は、この区画だけ少し待って読み直す（読んだことにしない）
       t._try = (t._try || 0) + 1;
-      setTimeout(() => { readQ.push(() => readTile(p, t)); pump(); }, 8000 * t._try);
+      setTimeout(() => { readQ.push(tag(p, () => readTile(p, t))); pump(); }, 8000 * t._try);
       return;
     } else showBanner(msg);
   }
@@ -795,7 +798,7 @@ async function readTile(p, t){
   for (const o of (found || [])) { const b = addBook(p, t, o); if (b) fresh.push(b); }
   t.done = true; p.read++; if (p.read >= p.tiles.length && !p.tReadEnd) p.tReadEnd = Date.now(); // かかった時間の記録
   if (p.tiles.every(x => x.done)) shrinkPhoto(p);
-  if (fresh.length){ p.pendingLook++; lookQ.push(() => lookup(p, fresh)); }
+  if (fresh.length){ p.pendingLook++; lookQ.push(tag(p, () => lookup(p, fresh))); }
   checkDone(p); renderAll(); pump();
 }
 
@@ -873,7 +876,7 @@ async function lookup(p, books){
   } catch (e) {
     if (!books.some(b => b._retried)){ // 通信の失敗は1回だけ自動でやり直す
       books.forEach(b => b._retried = true);
-      setTimeout(() => { lookQ.push(() => lookup(p, books)); pump(); }, 5000);
+      setTimeout(() => { lookQ.push(tag(p, () => lookup(p, books))); pump(); }, 5000);
       return;
     }
     books.forEach(b => b.status = "error");
@@ -899,7 +902,7 @@ function queuePrice(books){
   pumpPrice();
 }
 function takePrice(max, fromEnd){
-  const asins = [], list = fromEnd ? priceQ.slice().reverse() : priceQ;
+  const asins = [], list = priceQ.slice().sort((a, b) => ((a.photo && a.photo.id) || 0) - ((b.photo && b.photo.id) || 0)); // 先に撮った写真の本から
   for (const b of list){ if (!asins.includes(b.asin)){ if (asins.length >= max) break; asins.push(b.asin); } }
   const taken = priceQ.filter(b => asins.includes(b.asin));
   for (const b of taken) priceQ.splice(priceQ.indexOf(b), 1);
@@ -920,7 +923,7 @@ function pumpPrice(){
   }
   if (!singleBusy && priceQ.length){
     singleBusy = true;
-    const t = takePrice(1, true); // 新しく入った本から1冊ずつ
+    const t = takePrice(1); // 先に撮った写真の本から1冊ずつ
     runPrice(t, "single").finally(() => { singleBusy = false; pumpPrice(); });
   }
 }
@@ -974,7 +977,7 @@ async function splitReread(b){
   if (b.el){ b.el.remove(); b.el = null; }
   const t = {x, y, w, h}, fresh = [];
   for (const o of found){ const nb = addBook(p, t, o); if (nb){ nb.splitDone = true; nb.pinned = true; fresh.push(nb); } }
-  if (fresh.length){ p.pendingLook++; p.t1 = null; lookQ.push(() => lookup(p, fresh)); }
+  if (fresh.length){ p.pendingLook++; p.t1 = null; lookQ.push(tag(p, () => lookup(p, fresh))); }
   renderAll(); pump();
 }
 /* 読めた文字が少なすぎる／AIが「推測が多い」と答えた本は、Amazonで別の本に当たっていることがある（例：「大成」だけ読めて『日本随筆大成』に当たる） */
@@ -1141,7 +1144,7 @@ document.addEventListener("click", async e => {
   const nt = (await shelfTiles(p.cv, p.w, p.h)).filter(t => t.band);
   if (!nt.length){ p.banded = false; bt.disabled = false; bt.textContent = "段を見つけられませんでした"; return; }
   p.edgeRedo = true; p.t1 = null; p.tReadEnd = null;
-  for (const t of nt){ p.tiles.push(t); readQ.push(() => readTile(p, t)); }
+  for (const t of nt){ p.tiles.push(t); readQ.push(tag(p, () => readTile(p, t))); }
   halted = false; saveSoon(); renderAll(); pump();
 });
 // 写真の上端・下端にかかる区画だけ読み直す（端で切れた本を読み落としていたとき用。読み済みの本は重複しない）
@@ -1149,7 +1152,7 @@ document.addEventListener("click", e => {
   const bt = e.target.closest(".redoEdge"); if (!bt || !cur || !cur.cv) return;
   const p = cur, edge = p.tiles.filter(t => t.y <= 0 || t.y + t.h >= p.h - 1);
   p.edgeRedo = true; p.t1 = null;
-  for (const t of edge){ if (t.done){ t.done = false; p.read--; } t._try = 0; readQ.push(() => readTile(p, t)); }
+  for (const t of edge){ if (t.done){ t.done = false; p.read--; } t._try = 0; readQ.push(tag(p, () => readTile(p, t))); }
   halted = false; saveSoon(); renderAll(); pump();
 });
 // 棚ごとのページ：選んだ棚（未選択なら撮影中の棚）だけのヒット
@@ -1260,7 +1263,7 @@ function updateCard(b){
   if (b.status !== "done"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" +
       '<input class="q" value="' + esc([b.t,b.v].filter(Boolean).join(" ")) + '"><div class="btns"><button class="re">再検索</button></div>';
     bindSplit();
-    el._body.querySelector(".re").onclick = () => { b.t = el._body.querySelector(".q").value; b.v = ""; b.a = ""; b._manual = true; b.status = "looking"; b.photo.pendingLook++; b.photo.t1 = null; lookQ.push(() => lookup(b.photo, [b])); renderAll(); pump(); };
+    el._body.querySelector(".re").onclick = () => { b.t = el._body.querySelector(".q").value; b.v = ""; b.a = ""; b._manual = true; b.status = "looking"; b.photo.pendingLook++; b.photo.t1 = null; lookQ.push(tag(b.photo, () => lookup(b.photo, [b]))); renderAll(); pump(); };
     return; }
   const myPrice = b.sell != null ? b.sell : sellPrice(b); // 出品価格を入れていればそれで計算
   const pNo = profitOf(b, myPrice);
