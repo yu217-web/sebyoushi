@@ -325,7 +325,7 @@ function showPair(ng){
   };
 }
 
-let S = {grid:"3x2", model:"quick", cost:800, inbound:50, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
+let S = {grid:"3x2", model:"quick", cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
 // 設定はスマホにも控えておく（サーバーから読めなかったときに基本の値に戻ってしまわないように）
 try { const ls = JSON.parse(localStorage.getItem("bbs_settings") || "null"); if (ls) S = Object.assign(S, ls); } catch (e) {}
 const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.stringify(S)); } catch (e) {} };
@@ -999,7 +999,7 @@ function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook ==
 /* ---------- profit ---------- */
 function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 140 + 330; // 概算（本の実際の手数料に近い数字） return b.fees + 0.15 * (price - (b.feeBase || price)); }
 function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - INBOUND; }
-const INBOUND = 50; // FBA納品の送料など（1冊あたり）。設定欄はなくし、いつも50円で計算する（2026-12-17）
+const INBOUND = 40; // FBA納品の送料など（1冊あたり）。設定欄はなくし、いつも40円で計算する（2026-12-17）
 function usedPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
 /* 利益計算に使う価格：中古（良い以上）の最安。ただし新品の方が安ければ新品の最安 */
 function newIsCheapest(b){ const u = usedPrice(b); return b.priceNew != null && (u == null || b.priceNew < u); }
