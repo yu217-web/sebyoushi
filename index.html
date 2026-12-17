@@ -1015,7 +1015,7 @@ function noData(b){ return b.status === "done" && !!b.asin && !noSeller(b) && (!
 function candProfit(b, c){ const x = Object.assign({}, c, {cost: b.costManual ? b.cost : autoCost(c)}); return c.pv == null ? null : profitOf(x, sellPrice(x)); }
 function candHit(b){
   if (!b.variant || !b.cands || b.chosen) return null;
-  return b.cands.find(c => c.asin !== b.asin && c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && (c.rank == null || c.rank > S.rank))) || null;
+  return b.cands.find(c => c.asin !== b.asin && c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
 }
 function isHit(b){ return mainHit(b) || !!candHit(b); }
 function mainHit(b){
@@ -1023,7 +1023,7 @@ function mainHit(b){
   if (S.noSellerHit && noSeller(b)) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
   const pr = profitOf(b, sellPrice(b));
   if (pr == null || pr < S.profit) return false;
-  if (S.rank > 0 && (b.rank == null || b.rank > S.rank)) return false;
+  if (S.rank > 0 && b.rank != null && b.rank > S.rank) return false; // ランキングがない本も、利益が出ればヒット（2026-12-17）
   return true;
 }
 
@@ -1249,7 +1249,7 @@ function updateCard(b){
     : b.status !== "done" ? "検索中" : b.verified ? "照合済み"
     : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
   const confCls = {"読取OK": "bh2", "照合済み": "bh2", "要確認": "bm", "見つからず": "bl", "検索失敗": "bl", "検索中": "bh2", "価格取得待ち": "bm"}[conf];
-  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (!mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
+  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (!mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : b.rank == null ? "ヒット・ランキングなし" : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
   el._html = null;
   if (b.status === "looking"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div><div class="note"><span class="spinner"></span>' + (b.splitting ? "1冊ずつに分けて読み直しています…" : "Amazonで検索中…") + '</div>'; return; }
   if (b.status === "pricing"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.title || b.t) + '</div><div class="note"><span class="spinner"></span>価格を調べています…</div>'; return; }
