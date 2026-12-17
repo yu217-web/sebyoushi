@@ -74,7 +74,11 @@
   .tab{flex:none;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 10px;font-size:13px;text-align:left}
   .tab.on{border-color:var(--green);background:var(--green-soft)} .tab small{display:block;color:var(--muted);font-size:11px}
   .viewer{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px}
-  .stage{position:relative;line-height:0} .stage img{width:100%;border-radius:8px}
+  .stage{position:relative;line-height:0} .stage img{width:100%;height:100%;border-radius:8px;display:block}
+  .stage + .stage{margin-top:2px}
+  #stages .stage:not(:only-child) img{border-radius:0} #stages .stage:first-child:not(:only-child) img{border-radius:8px 8px 0 0} #stages .stage:last-child:not(:only-child) img{border-radius:0 0 8px 8px}
+  .stage .stlabel{position:absolute;left:6px;top:6px;line-height:1.2;font-size:12px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);border-radius:6px;padding:2px 6px;pointer-events:none}
+  .vsep{border:0;border-top:1px solid var(--line);margin:6px 0}
   .stage svg{position:absolute;inset:0;width:100%;height:100%}
   .stage rect{fill:rgba(255,212,59,.08);stroke:var(--box);stroke-width:1.5;vector-effect:non-scaling-stroke}
   .stage rect.hit{stroke:var(--hit);fill:rgba(47,158,68,.25);stroke-width:3}
@@ -87,7 +91,7 @@
   .chip.on{background:var(--green);border-color:var(--green);color:#fff}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0}
   input,select,textarea{font-size:16px !important}
-  button,a,label,.card,.cand,#ov rect{touch-action:manipulation}
+  button,a,label,.card,.cand,.stage rect{touch-action:manipulation}
   .card.hit{border-color:var(--hit);box-shadow:0 0 0 2px rgba(47,158,68,.2)} .card.sel{border-color:var(--sel)}
   .row1{display:flex;gap:10px}
   .thumbs{flex:none;width:52px;display:flex;flex-direction:column;align-items:center;gap:4px}
@@ -177,7 +181,7 @@
   <div id="saveStat"></div>
   <div class="tabs" id="tabs"></div>
   <div class="viewer" id="viewer" hidden>
-    <div class="stage"><img id="shelf" alt=""><svg id="ov" preserveAspectRatio="none"></svg></div>
+    <div id="stages"></div>
     <div class="vinfo" id="vinfo"></div>
   </div>
   <div class="filters" id="filters">
@@ -903,13 +907,22 @@ function paintTabs(){
     b.onclick = () => { cur = p; selected = null; if (filter === "shelf" && p.shelf !== curViewShelf()){ gotoShelf(p.shelf); return; } renderAll(); }; box.append(b);
   }
 }
-function paintViewer(){
-  if (!cur){ $("#viewer").hidden = true; return; } $("#viewer").hidden = false;
-  const img = $("#shelf");
-  if (!cur.url){ if (img.dataset.pid !== "") { img.removeAttribute("src"); img.dataset.pid = ""; } }
-  else if (img.dataset.pid !== String(cur.id)){ img.src = cur.url; img.dataset.pid = cur.id; }
-  const svg = $("#ov"); svg.setAttribute("viewBox", "0 0 " + cur.w + " " + cur.h); positions(cur);
-  svg.innerHTML = cur.books.filter(b => b.box).map(b => {
+// 棚ごとのページでは、その棚の写真を撮った（貼り付けた）順に上から並べて、1つの棚として見せる。最後の写真が一番下
+function viewerPhotos(){
+  if (filter === "shelf"){ const v = curViewShelf(); return photos.filter(p => p.shelf === v).sort((a, b) => a.no - b.no); }
+  return cur ? [cur] : [];
+}
+const stageEls = new Map();
+function stageFor(p, many){
+  let el = stageEls.get(p.id);
+  if (!el){ el = document.createElement("div"); el.className = "stage"; el.innerHTML = '<img alt=""><svg preserveAspectRatio="none"></svg><span class="stlabel"></span>'; stageEls.set(p.id, el); }
+  el.style.aspectRatio = p.w + " / " + p.h; // 写真がまだ読み込めていなくても場所を取っておく
+  el.querySelector(".stlabel").textContent = photoLabel(p); el.querySelector(".stlabel").hidden = !many;
+  const img = el.querySelector("img"), svg = el.querySelector("svg");
+  if (!p.url){ if (img.getAttribute("src")) img.removeAttribute("src"); img.dataset.src = ""; }
+  else if (img.dataset.src !== p.url){ img.src = p.url; img.dataset.src = p.url; }
+  svg.setAttribute("viewBox", "0 0 " + p.w + " " + p.h); positions(p);
+  svg.innerHTML = p.books.filter(b => b.box).map(b => {
     const cls = (b === selected ? "sel" : (b.status === "done" && isHit(b) ? "hit" : ""));
     return '<rect data-id="' + b.id + '" class="' + cls + '" x="' + b.box.x1 + '" y="' + b.box.y1 + '" width="' + (b.box.x2-b.box.x1) + '" height="' + (b.box.y2-b.box.y1) + '"/>';
   }).join("");
@@ -918,35 +931,48 @@ function paintViewer(){
     const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
     const m = svg.getScreenCTM(); if (!m) return;
     const q = pt.matrixTransform(m.inverse());
-    const withBox = cur.books.filter(b => b.box);
+    const withBox = p.books.filter(b => b.box);
     const inside = withBox.filter(b => q.x >= b.box.x1 && q.x <= b.box.x2 && q.y >= b.box.y1 && q.y <= b.box.y2);
     const cx = b => (b.box.x1 + b.box.x2) / 2;
     let pick = null;
     if (inside.length) pick = inside.sort((a, b) => Math.abs(cx(a) - q.x) / (a.box.x2 - a.box.x1 + 1) - Math.abs(cx(b) - q.x) / (b.box.x2 - b.box.x1 + 1) || (a.box.x2 - a.box.x1) - (b.box.x2 - b.box.x1))[0];
     else { // 枠のすき間をタップしたときは、同じ段でいちばん近い本
       const near = withBox.filter(b => q.y >= b.box.y1 && q.y <= b.box.y2).sort((a, b) => Math.abs(cx(a) - q.x) - Math.abs(cx(b) - q.x))[0];
-      if (near && Math.abs(cx(near) - q.x) < cur.w * 0.03) pick = near;
+      if (near && Math.abs(cx(near) - q.x) < p.w * 0.03) pick = near;
     }
-    if (pick) openBookSheet(pick);
+    if (pick){ cur = p; openBookSheet(pick); }
   };
-  const hits = cur.books.filter(b => b.status === "done" && isHit(b)).length;
-  if (!cur.url){ $("#vinfo").innerHTML = '<span class="spinner"></span>棚の写真を読み込んでいます…（本と価格は前回のまま表示しています）'; return; }
+  return el;
+}
+// 写真1枚ぶんの説明（進み具合・結果・読み直しボタン）
+function photoInfo(p){
+  const hits = p.books.filter(b => b.status === "done" && isHit(b)).length;
+  if (!p.url) return '<span class="spinner"></span>' + photoLabel(p) + '：棚の写真を読み込んでいます…（本と価格は前回のまま表示しています）';
   // 進み具合（どこで時間がかかっているか分かるように、段階ごとに数と時間を出す）
-  const sec = t => Math.round((t - cur.t0) / 1000) + "秒";
-  const nb = cur.books.length, nLook = cur.books.filter(b => b.status === "looking").length, nPrice = cur.books.filter(b => b.status === "pricing" || b._inPrice).length;
-  const steps = (cur.tRead0 && cur.tRead0 - cur.t0 > 5000 ? "開始まで" + sec(cur.tRead0) + "・" : "") + "読み取り " + cur.read + "/" + cur.tiles.length + "区画" + (cur.tReadEnd ? "（" + sec(cur.tReadEnd) + "）" : "") +
-    "・本の検索 " + (nb - nLook) + "/" + nb + "冊・価格 " + (nb - nLook - nPrice) + "/" + nb + "冊" + (cur.t1 ? "" : "（" + sec(Date.now()) + "経過）");
-  $("#vinfo").innerHTML = cur.t1
-    ? '<div class="note">' + steps + '</div>' + photoLabel(cur) + "：" + cur.books.length + "冊を読み取り、ヒット" + hits + "冊（" + ((cur.t1-cur.t0)/1000).toFixed(0) + "秒）。緑の枠がヒットです。" +
-      (cur.cv && !cur.banded ? '<br><button class="redoBand">段ごとに区切って読み直す（読み落としを拾う・約' + (S.model === "accurate" ? 30 : 2) + '円）</button>' : "")
-    : (cur.tiles.every(t => t.done)
-      ? '<span class="spinner"></span>' + steps + '<br>Amazonで検索しています（背表紙の読み取りは済んでいるので、AIの料金はかかりません）'
-      : '<span class="spinner"></span>' + steps + '<br>ヒットした本から下に出ます。');
+  const sec = t => Math.round((t - p.t0) / 1000) + "秒";
+  const nb = p.books.length, nLook = p.books.filter(b => b.status === "looking").length, nPrice = p.books.filter(b => b.status === "pricing" || b._inPrice).length;
+  const steps = (p.tRead0 && p.tRead0 - p.t0 > 5000 ? "開始まで" + sec(p.tRead0) + "・" : "") + "読み取り " + p.read + "/" + p.tiles.length + "区画" + (p.tReadEnd ? "（" + sec(p.tReadEnd) + "）" : "") +
+    "・本の検索 " + (nb - nLook) + "/" + nb + "冊・価格 " + (nb - nLook - nPrice) + "/" + nb + "冊" + (p.t1 ? "" : "（" + sec(Date.now()) + "経過）");
+  return p.t1
+    ? '<div class="note">' + steps + '</div>' + photoLabel(p) + "：" + p.books.length + "冊を読み取り、ヒット" + hits + "冊（" + ((p.t1-p.t0)/1000).toFixed(0) + "秒）。緑の枠がヒットです。" +
+      (p.cv && !p.banded ? '<br><button class="redoBand" data-pid="' + p.id + '">段ごとに区切って読み直す（読み落としを拾う・約' + (S.model === "accurate" ? 30 : 2) + '円）</button>' : "")
+    : (p.tiles.every(t => t.done)
+      ? '<span class="spinner"></span>' + photoLabel(p) + "：" + steps + '<br>Amazonで検索しています（背表紙の読み取りは済んでいるので、AIの料金はかかりません）'
+      : '<span class="spinner"></span>' + photoLabel(p) + "：" + steps + '<br>ヒットした本から下に出ます。');
+}
+function paintViewer(){
+  const list = viewerPhotos();
+  if (!list.length){ $("#viewer").hidden = true; return; } $("#viewer").hidden = false;
+  const box = $("#stages"), want = list.map(p => stageFor(p, list.length > 1));
+  [...box.children].forEach(c => { if (!want.includes(c)) c.remove(); });
+  want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+  $("#vinfo").innerHTML = list.map(photoInfo).join('<hr class="vsep">');
 }
 // 古い区切りで読んだ写真を、段ごとの区切りで読み直す（読めている本は重複しないので、読み落としだけが増える）
 document.addEventListener("click", async e => {
-  const bt = e.target.closest(".redoBand"); if (!bt || !cur || !cur.cv || cur.banded) return;
-  const p = cur; p.banded = true; bt.disabled = true; bt.textContent = "段を調べています…";
+  const bt = e.target.closest(".redoBand"); if (!bt) return;
+  const p = photos.find(x => String(x.id) === bt.dataset.pid) || cur; if (!p || !p.cv || p.banded) return;
+  p.banded = true; bt.disabled = true; bt.textContent = "段を調べています…";
   const nt = (await shelfTiles(p.cv, p.w, p.h)).filter(t => t.band);
   if (!nt.length){ p.banded = false; bt.disabled = false; bt.textContent = "段を見つけられませんでした"; return; }
   p.edgeRedo = true; p.t1 = null; p.tReadEnd = null;
@@ -1393,15 +1419,24 @@ function openLocator(b){
     ? "棚" + p.shelf + " の " + p.no + "枚目　上から" + b.row + "段目・左から" + b.idx + "冊目"
     : "棚" + p.shelf + " の " + p.no + "枚目（位置は読み取れませんでした）";
   const zc = $("#locZoom"), fc = $("#locFull");
-  // 全体：写真に印
-  const fs = Math.min(1, 1200 / p.w);
-  fc.width = Math.round(p.w*fs); fc.height = Math.round(p.h*fs);
-  const fx = fc.getContext("2d"); fx.drawImage(p.cv, 0, 0, fc.width, fc.height);
-  if (b.box){
-    fx.fillStyle = "rgba(0,0,0,.35)"; fx.fillRect(0, 0, fc.width, fc.height);
-    const bx = b.box.x1*fs, by = b.box.y1*fs, bw = (b.box.x2-b.box.x1)*fs, bh = (b.box.y2-b.box.y1)*fs;
+  // 全体：同じ棚の写真を撮った順に上から並べて1つの棚として描き、その本に印（最後の写真が一番下）
+  const W = 1200, GAP = 6, shelfPs = photos.filter(x => x.shelf === p.shelf && x.cv).sort((a, c) => a.no - c.no);
+  if (!shelfPs.includes(p)) shelfPs.push(p);
+  const hs = shelfPs.map(x => Math.round(x.h * W / x.w));
+  fc.width = W; fc.height = hs.reduce((a, c) => a + c, 0) + GAP * (shelfPs.length - 1);
+  const fx = fc.getContext("2d"); fx.fillStyle = "#fff"; fx.fillRect(0, 0, fc.width, fc.height);
+  let oy = 0, mark = null;
+  shelfPs.forEach((x, i) => {
+    const fs = W / x.w; fx.drawImage(x.cv, 0, oy, W, hs[i]);
+    fx.fillStyle = "rgba(0,0,0,.35)"; fx.fillRect(0, oy, W, hs[i]);
+    if (shelfPs.length > 1){ fx.font = "bold 28px sans-serif"; fx.fillStyle = "rgba(0,0,0,.6)"; fx.fillRect(8, oy + 8, 110, 40); fx.fillStyle = "#fff"; fx.fillText(photoLabel(x), 16, oy + 38); }
+    if (x === p && b.box) mark = {fs, oy};
+    oy += hs[i] + GAP;
+  });
+  if (mark){
+    const {fs, oy: y0} = mark, bx = b.box.x1*fs, by = y0 + b.box.y1*fs, bw = (b.box.x2-b.box.x1)*fs, bh = (b.box.y2-b.box.y1)*fs;
     fx.drawImage(p.cv, b.box.x1, b.box.y1, b.box.x2-b.box.x1, b.box.y2-b.box.y1, bx, by, bw, bh);
-    fx.lineWidth = Math.max(3, fc.width/200); fx.strokeStyle = "#ff3b30"; fx.strokeRect(bx, by, bw, bh);
+    fx.lineWidth = 5; fx.strokeStyle = "#ff3b30"; fx.strokeRect(bx, by, bw, bh);
   }
   // 拡大：本の周り（左右に数冊分、上下は段の高さくらい）
   if (b.box){
@@ -1453,7 +1488,7 @@ function startCreditWatch(){ if (!creditTimer) creditTimer = setInterval(probeCr
 function stopCreditWatch(){ clearInterval(creditTimer); creditTimer = null; }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) probeCredit(); });
 function hideBanner(){ $("#banner").style.display = "none"; }
-setInterval(() => { if (cur && !cur.t1) paintViewer(); }, 1000);
+setInterval(() => { if (viewerPhotos().some(p => !p.t1)) paintViewer(); }, 1000);
 </script>
 </body>
 </html>
