@@ -307,7 +307,10 @@ function showPair(ng){
   };
 }
 
-let S = {grid:"3x2", model:"quick", cost:110, inbound:50, profit:1000, rank:0, excludeAcceptable:true, noSellerHit:true};
+let S = {grid:"3x2", model:"quick", cost:800, inbound:50, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
+// 設定はスマホにも控えておく（サーバーから読めなかったときに基本の値に戻ってしまわないように）
+try { const ls = JSON.parse(localStorage.getItem("bbs_settings") || "null"); if (ls) S = Object.assign(S, ls); } catch (e) {}
+const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.stringify(S)); } catch (e) {} };
 const photos = []; let cur = null, filter = "shelf", viewShelf = null, selected = null, seq = 0, halted = false, noCredit = false, probing = false, creditTimer = null, shelfNo = 1;
 const photoLabel = p => "棚" + p.shelf + "-" + p.no;
 function paintShelfBar(){
@@ -374,7 +377,8 @@ $("#xSettings").onclick = () => $("#closeSettings").click();
 $("#closeSettings").onclick = async () => {
   S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0;
   syncCosts(); $("#settings").classList.remove("open"); renderAll(); saveSoon();
-  try { S = await call("saveSettings", S); } catch(e) {}
+  S._at = Date.now(); keepSettings();
+  for (let i = 0; i < 3; i++){ try { const r = await call("saveSettings", S); if (r) { S = Object.assign(S, r); keepSettings(); } break; } catch(e) { await new Promise(r => setTimeout(r, 2000 * (i + 1))); } }
 };
 /* 設定の仕入れ値を、カードで手入力していない本すべてに合わせる（設定を変えた時・ツールを開いた時） */
 function syncCosts(){
@@ -384,7 +388,16 @@ function syncCosts(){
   }
 }
 let settingsLoaded = false;
-call("getSettings").then(s => { S = Object.assign({noSellerHit:true}, s); settingsLoaded = true; syncCosts(); paintSettings(); renderAll(); }).catch(() => {});
+(async () => { // サーバーの設定を読む（失敗したら数回やり直す。読めなければスマホの控えのまま）
+  for (let i = 0; i < 4; i++){
+    try { const s = await call("getSettings");
+      if (s){ if ((s._at || 0) >= (S._at || 0)) { S = Object.assign({noSellerHit:true}, S, s); keepSettings(); }
+              else call("saveSettings", S).catch(() => {}); } // スマホの控えの方が新しい → サーバーに送り直す
+      break; }
+    catch (e) { await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
+  }
+  settingsLoaded = true; syncCosts(); paintSettings(); renderAll();
+})();
 if (IN_GAS) call("getAppUrl").then(u => { if (u) document.getElementById("reloadYes").href = u; }).catch(() => {});
 else { const ry = document.getElementById("reloadYes"); ry.href = location.pathname; ry.removeAttribute("target"); if (!API.k) showPair(); }
 document.getElementById("reloadBtn").addEventListener("click", () => {
