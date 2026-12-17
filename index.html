@@ -328,6 +328,13 @@ $("#prevShelf").onclick = () => {
 const readQ = [], lookQ = []; let readRun = 0, lookRun = 0;
 const store = (() => { try { return JSON.parse(localStorage.getItem("bbs_marks") || "{}"); } catch { return {}; } })();
 const saveStore = () => { try { localStorage.setItem("bbs_marks", JSON.stringify(store)); } catch {} };
+/* 「後で買う」「仕入れた」の印はカードごと（同じ本でもカードが違えば別）。b.mark に持つ。
+ * 以前の印（本ごと）は、まだ印を持っていないカードに1回だけ写す */
+function markOf(b){
+  if (b.mark === undefined){ b.mark = (b.asin && store[b.asin]) || null; }
+  return b.mark;
+}
+function setMark(b, v){ b.mark = v || null; b.pinned = true; saveSoon(); }
 /* 仕入れた記録（日付ごとの冊数・見込み利益を出すため）。{key: {at, asin, title, id, cost, price, profit}} */
 let buyLog = (() => { try { return JSON.parse(localStorage.getItem("bbs_buylog") || "{}"); } catch { return {}; } })();
 const saveBuyLog = () => { try { localStorage.setItem("bbs_buylog", JSON.stringify(buyLog)); } catch {} };
@@ -335,7 +342,7 @@ function buyPrice(b){ return b.sell != null ? b.sell : sellPrice(b); }
 function markBought(b, on){
   const key = b.id + ":" + b.asin;
   if (on){ const price = buyPrice(b); buyLog[key] = {at: Date.now(), asin: b.asin, title: b.title || b.t, id: b.id, cost: b.cost || 0, price, profit: profitOf(b, price)}; }
-  else { delete buyLog[key]; for (const k in buyLog) if (buyLog[k].asin === b.asin && k.endsWith(":" + b.asin) && sameDay(buyLog[k].at, Date.now())) delete buyLog[k]; }
+  else { for (const k in buyLog) if (k.startsWith(b.id + ":")) delete buyLog[k]; } // このカードの記録だけ消す
   saveBuyLog(); saveSoon();
 }
 const sameDay = (a, c) => { const x = new Date(a), y = new Date(c); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); };
@@ -600,7 +607,7 @@ function alertText(t){ $("#creditInfo").textContent = t; }
 $("#clearAll").onclick = () => {
   $("#settings").classList.remove("open");
   $("#askTitle").textContent = "写真と結果をすべて消しますか？";
-  $("#reloadNote").textContent = "読み込んだ写真・読み取り結果・仕入れ値の入力が消えます。元に戻せません。（後で買う・仕入れたの印は残ります）";
+  $("#reloadNote").textContent = "読み込んだ写真・読み取り結果・仕入れ値の入力が消えます。元に戻せません。（今日の仕入れの冊数・見込み利益は残ります）";
   $("#reloadYes").hidden = true; $("#clearYes").hidden = false;
   $("#reloadAsk").classList.add("on");
 };
@@ -1128,8 +1135,8 @@ function hitsOfShelf(n){ return photos.filter(p => p.shelf === n).reduce((s, p) 
 function visible(){
   if (filter === "shelf"){ const v = curViewShelf(); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned); }
   if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned);
-  if (filter === "later") return photos.flatMap(p => (positions(p), p.books)).filter(b => store[b.asin] === "later");
-  if (filter === "bought") return photos.flatMap(p => (positions(p), p.books)).filter(b => store[b.asin] === "bought");
+  if (filter === "later") return photos.flatMap(p => (positions(p), p.books)).filter(b => markOf(b) === "later");
+  if (filter === "bought") return photos.flatMap(p => (positions(p), p.books)).filter(b => markOf(b) === "bought");
   if (!cur) return [];
   if (filter === "hit") return cur.books.filter(b => (b.status === "done" && isHit(b)) || b.pinned);
   return cur.books;
@@ -1225,7 +1232,7 @@ function updateCard(b){
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
     (hit ? '<img class="graph" loading="lazy" alt="Keepaグラフ" src="' + keepaGraph(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
-    '<button class="later' + (store[b.asin] === "later" ? " on" : "") + '">後で買う</button><button class="bought' + (store[b.asin] === "bought" ? " on" : "") + '">仕入れた</button></div>';
+    '<button class="later' + (markOf(b) === "later" ? " on" : "") + '">後で買う</button><button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
   el._html = html;
   el._body.innerHTML = html;
@@ -1241,8 +1248,8 @@ function updateCard(b){
   si.onfocus = () => si.select();
   si.onchange = () => { const v = Number(si.value); if (si.value === "" || !(v > 0)) delete b.sell; else b.sell = Math.round(v); b.pinned = true; saveSoon(); updateCard(b); renderAll(); };
   const scl = el._body.querySelector(".sclear"); if (scl) scl.onclick = () => { delete b.sell; saveSoon(); updateCard(b); renderAll(); };
-  el._body.querySelector(".later").onclick = () => { store[b.asin] = store[b.asin] === "later" ? undefined : "later"; saveStore(); renderAll(); };
-  el._body.querySelector(".bought").onclick = () => { const on = store[b.asin] !== "bought"; store[b.asin] = on ? "bought" : undefined; saveStore(); markBought(b, on); renderAll();
+  el._body.querySelector(".later").onclick = () => { const was = markOf(b); setMark(b, was === "later" ? null : "later"); if (was === "bought") markBought(b, false); renderAll(); };
+  el._body.querySelector(".bought").onclick = () => { const on = markOf(b) !== "bought"; setMark(b, on ? "bought" : null); markBought(b, on); renderAll();
     if (on) showInfo("仕入れた：今日 " + buyStats(Date.now()).n + "冊・見込み利益 " + yen(buyStats(Date.now()).profit)); };
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1251,7 +1258,7 @@ function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curVi
   if (to === "viewer") $("#viewer").scrollIntoView({behavior:"smooth", block:"start"}); }
 /* 写真でタップした本は、一覧をスクロールせずに、その本のカードを下から出して見せる（必ずその本が出る） */
 let sheetBook = null, sheetSig = "";
-const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, store[b.asin]]);
+const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, markOf(b)]);
 function paintSheet(force){
   if (!sheetBook) return;
   const body = $("#bsBody");
