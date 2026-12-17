@@ -158,6 +158,7 @@
   .note{font-size:12px;color:var(--muted)}
   .done{width:100%;margin-top:14px;background:var(--green);color:#fff;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700}
   .box.newlow{background:#fff3e0;border:2px solid #f57c00} .box.newlow span{color:#e65100;font-weight:700} .box.newlow b{color:#e65100}
+  .cand .cpr{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-top:2px} .cand .cpr.good{color:#1b8a3a;font-weight:700}
 </style>
 </head>
 <body>
@@ -480,14 +481,18 @@ const restored = (async () => {
       p.books.forEach(b => { if (b.status === "error"){ b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { // 一部しか読めなかった本の、書名が合わない当て推量の結果は外す（2026-12-17・1回だけ）
         if (b.status === "done" && !b._rs3 && !b.chosen && !b.verified && !b._manual && b.asin && titleMatch(b.t, b.title) < 0.4){ b._rs3 = true; b.status = "looking"; delete b._retried; delete b._rs2; } });
+      // Amazonの書名に「続編・下巻・改訂版」などがある本は、ほかの巻・版も候補に出すために1回だけ調べ直す（2026-12-17）
+      p.books.forEach(b => { if (b.status === "done" && !b._rsV && !b.variant && !b.chosen && !b.verified && !b._manual && b.asin && hasVariantWord(b.title)){ b._rsV = true; b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
       const waiting = p.books.filter(b => b.status === "looking");
       for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(() => lookup(p, part)); resumed++; }
       p.books.forEach(b => { delete b._inPrice; });
+      p.books.forEach(b => { (b.cands || []).forEach(c => delete c._q); });
       p.books.forEach(b => { // 「ほぼ新品」の内訳が取れていなかった本を1回だけ取り直す（2026-12-17）
         if (b.status === "done" && b.asin && !b._rsLN && b.priceUsed != null && b.offersUsed && !Object.keys(b.offersUsed).some(k => b.offersUsed[k])){ b._rsLN = true; b.status = "pricing"; } });
       const priceNg = p.books.filter(b => b.asin && (b.status === "pricing" || (b.status === "done" && b.error)));
       if (priceNg.length){ priceNg.forEach(b => delete b._pr); queuePrice(priceNg); resumed++; }
+      p.books.forEach(queueCands);
       if (p.tiles.some(t => !t.done)) resumed++;
       if (!p.tiles.every(t => t.done) || p.pendingLook) p.t1 = null;
     }
@@ -763,9 +768,10 @@ async function relookPrices(p, books){
 async function lookup(p, books){
   try {
     const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
-    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r);
+    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r);
       if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
     queuePrice(books.filter(b => b.status === "pricing"));
+    books.forEach(queueCands);
   } catch (e) {
     if (!books.some(b => b._retried)){ // 通信の失敗は1回だけ自動でやり直す
       books.forEach(b => b._retried = true);
@@ -784,6 +790,12 @@ async function lookup(p, books){
  * の2つで同時に進める。 */
 const PRICE_FIELDS = ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","pv"];
 const priceQ = []; let batchBusy = false, singleBusy = false, lastBatchAt = 0, batchTimer = null;
+/* 上・下・続編・改訂版などの候補も価格を調べる（候補のどれかが利益商品ならヒットにするため） */
+function queueCands(b){
+  if (!b.variant || !b.cands || b.chosen) return;
+  const jobs = b.cands.filter(c => c.asin && c.asin !== b.asin && c.pv == null && !c._q).map(c => { c._q = true; return {asin: c.asin, photo: b.photo, _job: {b, c}}; });
+  if (jobs.length) queuePrice(jobs);
+}
 function queuePrice(books){
   for (const b of books){ if (b.asin && photos.includes(b.photo) && !priceQ.includes(b)){ priceQ.push(b); b._inPrice = true; b.photo.t1 = null; } }
   pumpPrice();
@@ -821,6 +833,13 @@ async function runPrice(t, mode){
   const photosHit = new Set();
   for (const b of t.taken){
     const r = res && res.find(x => x.asin === b.asin);
+    if (b._job){ // 候補の本の価格
+      const {b: owner, c} = b._job; b._inPrice = false;
+      if (r && !r.error){ const o = Object.assign({}, r); delete o.asin; Object.assign(c, o); delete c._q; photosHit.add(owner.photo); }
+      else if ((b._pr || 0) < 4){ b._pr = (b._pr || 0) + 1; setTimeout(() => queuePrice([b]), 15000 * b._pr); }
+      else delete c._q;
+      continue;
+    }
     PRICE_FIELDS.forEach(k => delete b[k]);
     if (r){ const o = Object.assign({}, r); delete o.asin; Object.assign(b, o); } else b.error = err || "SP-API が混み合っています（価格）";
     b.status = "done"; b._inPrice = false; photosHit.add(b.photo);
@@ -867,6 +886,9 @@ function shortRead(b){
   return n.length <= 3 || b.conf === "l";
 }
 // 書名の一致度（サーバーの titleScore_ と同じ考え方）：全角/半角は同じ扱い（カタカナ・ひらがな・漢字は別の文字として比べる）、副題や（文庫名）の有無は気にしない
+/* 上・下・続編・新版・改訂版などの言葉があるか（サーバー側の hasVariantWord_ と同じ） */
+function hasVariantWord(t){ const x = String(t || "").normalize("NFKC");
+  return /(増補|改訂|新訂|新装版|新版|完全版|決定版|普及版|愛蔵版|新編|正編|続編|前編|後編|上巻|中巻|下巻|第?[0-9一二三四五六七八九十]+版)/.test(x) || /(^|[\s　・(（\[])[上中下続正](?=$|[\s　・)）\]])/.test(x); }
 function titleMatch(read, title){
   const n = s => String(s || "").normalize("NFKC").replace(/[\s　・･:：\-ー－()（）「」『』【】\[\]、。,.!！?？'"＂“”…]/g, "").toLowerCase();
   const strip = x => String(x || "").replace(/[(（\[【][^)）\]】]*[)）\]】]/g, " ");
@@ -889,7 +911,14 @@ function sellBasisText(b){ return newIsCheapest(b) ? "新品の最安" : (S.excl
 function noSeller(b){ return b.status === "done" && b.pv >= 3 && !b.error && b.priceUsed == null; }
 // 本は見つかったが、価格のデータが取れていない（Amazonが混み合っていた等）。見逃さないようにヒット一覧に出す
 function noData(b){ return b.status === "done" && !!b.asin && !noSeller(b) && (!!b.error || (b.priceUsed == null && b.priceUsedNoAcc == null && b.priceNew == null)); }
-function isHit(b){
+/* 候補（上・下・続編・改訂版など）の中に利益商品があるか */
+function candProfit(b, c){ const x = Object.assign({}, c, {cost: b.cost}); return c.pv == null ? null : profitOf(x, sellPrice(x)); }
+function candHit(b){
+  if (!b.variant || !b.cands || b.chosen) return null;
+  return b.cands.find(c => c.asin !== b.asin && c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && (c.rank == null || c.rank > S.rank))) || null;
+}
+function isHit(b){ return mainHit(b) || !!candHit(b); }
+function mainHit(b){
   if (S.noSellerHit && noData(b)) return !(S.rank > 0 && b.rank != null && b.rank > S.rank);
   if (S.noSellerHit && noSeller(b)) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
   const pr = profitOf(b, sellPrice(b));
@@ -1120,7 +1149,7 @@ function updateCard(b){
     : b.status !== "done" ? "検索中" : b.verified ? "照合済み"
     : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
   const confCls = {"読取OK": "bh2", "照合済み": "bh2", "要確認": "bm", "見つからず": "bl", "検索失敗": "bl", "検索中": "bh2", "価格取得待ち": "bm"}[conf];
-  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (noSeller(b) ? "ヒット・中古出品者なし" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
+  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (!mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
   el._html = null;
   if (b.status === "looking"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div><div class="note"><span class="spinner"></span>' + (b.splitting ? "1冊ずつに分けて読み直しています…" : "Amazonで検索中…") + '</div>'; return; }
   if (b.status === "pricing"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.title || b.t) + '</div><div class="note"><span class="spinner"></span>価格を調べています…</div>'; return; }
@@ -1138,9 +1167,12 @@ function updateCard(b){
   const condTxt = [["可","acceptable"],["良い","good"],["非常に良い","very_good"],["ほぼ新品","mint"]].map(([n,k]) => n + " " + (cu[k] ? yen(cu[k].min) + "(" + cu[k].count + ")" : "—")).join("　");
   const showCands = b.cands && b.cands.length > 1 && (!b.chosen || b.showCands);
   const candHtml = showCands
-    ? '<div class="cands"><div class="candq">' + (b.chosen ? "候補" : "似た本が複数あります。どれですか？") + '</div>' +
-      b.cands.map((c, i) => '<button class="cand' + (c.asin === b.asin ? " on" : "") + '" data-i="' + i + '">' +
-        (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small></span></button>").join("") + "</div>"
+    ? '<div class="cands"><div class="candq">' + (b.chosen ? "候補" : b.variant ? "上・下巻、続編、新版・改訂版などがあります。どれですか？" : "似た本が複数あります。どれですか？") + '</div>' +
+      b.cands.map((c, i) => { const isMain = c.asin === b.asin, pr = isMain ? (b.status === "done" ? profitOf(b, sellPrice(b)) : null) : candProfit(b, c);
+        const prTxt = !b.variant ? "" : (isMain ? b.status !== "done" : c.pv == null) ? '<em class="cpr">価格を調べています…</em>'
+          : '<em class="cpr' + (pr != null && pr >= S.profit ? " good" : "") + '">利益 ' + yen(pr) + (pr != null && pr >= S.profit ? "　利益商品" : "") + "</em>";
+        return '<button class="cand' + (isMain ? " on" : "") + '" data-i="' + i + '">' +
+        (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small>" + prTxt + "</span></button>"; }).join("") + "</div>"
     : (b.cands && b.cands.length > 1 ? '<button class="candagain">ほかの候補を見る（' + (b.cands.length - 1) + "）</button>" : "");
   if (b.updating) html += '<div class="note"><span class="spinner"></span>この本の価格を確認しています…</div>';
   const shortHtml = shortRead(b) ? '<div class="merged">背表紙から読めたのは「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」だけです。別の本に当たっている可能性があります。下の候補か、バーコードで確かめてください。</div>' : "";
@@ -1179,7 +1211,7 @@ function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curVi
   if (to === "viewer") $("#viewer").scrollIntoView({behavior:"smooth", block:"start"}); }
 /* 写真でタップした本は、一覧をスクロールせずに、その本のカードを下から出して見せる（必ずその本が出る） */
 let sheetBook = null, sheetSig = "";
-const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.length, b.error, store[b.asin]]);
+const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, store[b.asin]]);
 function paintSheet(force){
   if (!sheetBook) return;
   const body = $("#bsBody");
