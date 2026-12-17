@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_blank">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>背表紙サーチ</title>
+<style>
+  :root{--bg:#f3f5f4;--card:#fff;--ink:#18201d;--muted:#66716c;--line:#dde3e0;--green:#1f6b52;--green-soft:#e3f1eb;
+    --accent:#e8590c;--keepa:#1f6feb;--ok:#2f9e44;--warn:#e67700;--bad:#c92a2a;--box:#ffd43b;--hit:#2f9e44;--sel:#e8590c;--mark:#7048e8}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",Roboto,sans-serif;font-size:15px;line-height:1.5}
+  main{max-width:640px;margin:0 auto;padding:12px 12px 60px}
+  .top{display:flex;align-items:center;justify-content:space-between} h1{font-size:20px;margin:4px 0}
+  .topbtns{display:flex;gap:8px} a.iconbtn{color:inherit;text-decoration:none;display:inline-block}
+  .iconbtn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;font-size:14px}
+  .shelfbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+  .shelfbar b{display:inline-block;font-size:22px;margin:0 8px} .shelfbar small{color:var(--muted);font-size:13px}
+  .shelfbar button{border:0;background:var(--green);color:#fff;font-weight:700;font-size:15px;padding:12px 14px;border-radius:12px;flex:none}
+  .shelfbar button.sub{background:var(--card);color:var(--green);border:1px solid var(--green);padding:11px 10px}
+  .shelfbar button:disabled{opacity:.35}
+  .shelfnow{flex:1;text-align:center;line-height:1.2} .shelfnow .note{display:block} .shelfbar .shelfnow b{font-size:20px;margin:0 4px}
+  #pager{position:sticky;top:0;z-index:5;background:var(--bg,#f6f5f2);padding:6px 0;display:flex;align-items:center;gap:6px}
+  #pager .pg{flex:none;border:1px solid var(--line);background:var(--card);border-radius:10px;width:42px;height:42px;font-size:18px}
+  #pager .pg:disabled{opacity:.3}
+  #pager .pgs{flex:1;display:flex;gap:6px;overflow-x:auto}
+  #pager .ps{flex:none;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:5px 10px;font-size:13px;text-align:center;line-height:1.2}
+  #pager .ps small{display:block;font-size:11px;color:var(--muted)}
+  #pager .ps.on{border-color:var(--green);background:var(--green-soft);font-weight:700}
+  .redoEdge{margin-top:6px;border:1px solid var(--green);background:var(--card);color:var(--green);border-radius:10px;padding:6px 10px;font-size:13px}
+  .shelfhead{font-size:13px;font-weight:700;color:var(--green);margin:14px 2px 2px}
+  .shoot{display:block;text-align:center;background:var(--accent);color:#fff;font-size:19px;font-weight:700;padding:18px;border-radius:16px;margin-top:10px}
+  .ghost{display:block;text-align:center;border:1px solid var(--line);background:var(--card);padding:11px;border-radius:12px;margin-top:8px;font-size:14px}
+  .cands{margin:8px 0;border:1px solid var(--line);border-radius:10px;padding:8px}
+  .candq{font-size:13px;font-weight:700;color:var(--warn);margin-bottom:6px}
+  .cand{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px;font-size:13px;color:var(--ink)}
+  .cand.on{border-color:var(--green);background:var(--green-soft)} .cand img{width:36px;height:auto;border-radius:3px}
+  .cand small{display:block;color:var(--muted);font-size:11px}
+  .candagain{border:0;background:none;color:var(--accent);font-size:13px;padding:4px 0;margin:2px 0}
+  .box .pt{display:block;font-size:11px;color:var(--muted)}
+  #scanbar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(0,0,0,.08);padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+  #scanbar>*{max-width:640px;margin:0 auto}
+  .scanrow{display:flex;gap:8px;align-items:center}
+  .scanlbl{font-size:12px;font-weight:700;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
+  .scancam{flex:1;display:block;text-align:center;background:var(--green);color:#fff;font-weight:700;font-size:16px;padding:12px;border-radius:12px}
+  #scanManual{margin-top:8px}
+  #scanIn{flex:1;min-width:0;font-size:16px;padding:10px;border:2px solid var(--green);border-radius:10px}
+  #scanKb{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 11px;font-size:16px}
+  #scanRes:empty{display:none}
+  #scanRes{max-height:45vh;overflow:auto;margin-bottom:8px;border-radius:10px;padding:10px;font-size:14px;background:#f6f7f8;position:relative}
+  #scanRes.ok{background:#e3f1eb} #scanRes.ng{background:#fff0f0}
+  #scanRes b{font-size:15px} #scanRes .big{font-size:24px;font-weight:800;display:block;margin-bottom:2px} #scanRes.ok .big{color:#1f6b52} #scanRes.ng .big{color:var(--bad)} #scanRes .sx{position:absolute;right:6px;top:4px;border:0;background:none;font-size:18px;color:var(--muted)}
+  #scanRes .srow{display:flex;gap:10px;margin-top:6px} #scanRes img{width:48px;border-radius:4px}
+  #scanRes .sbtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap} #scanRes .sbtns>*{flex:1;padding:9px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:14px;text-align:center;text-decoration:none;color:var(--ink)}
+  #scanRes .sbtns .main{background:var(--green);color:#fff;border:0}
+  .merged{margin:6px 0;padding:8px;border-radius:8px;background:#fff3e0;color:#b45309;font-size:13px} .merged .split{display:block;width:100%;margin-top:6px;padding:9px;border-radius:8px;border:1px solid #b45309;background:#fff;color:#b45309;font-size:14px;font-weight:700}
+  .credit{font-size:14px;line-height:1.7;background:#f6f7f8;border-radius:10px;padding:8px 10px} .credit b{font-size:18px}
+  .creditset{display:flex;gap:8px;margin-top:8px} .creditset input{flex:1;min-width:0;padding:9px;border:1px solid var(--line);border-radius:10px}
+  .creditset button{border:1px solid var(--green);background:var(--card);color:var(--green);border-radius:10px;padding:0 12px;font-weight:700}
+  .badge.bh2{background:#e3f1eb;color:#1f6b52} .badge.bm{background:#fff3e0;color:#b45309} .badge.bl{background:#f1f3f5;color:#868e96}
+  .badge.bv{background:var(--green);color:#fff}
+  .scanbtn{border:1px solid var(--green);color:var(--green);background:var(--card)}
+  [hidden]{display:none !important}
+  .scanline{display:flex;gap:8px;margin-top:8px} .scancard{flex:1;background:var(--green);color:#fff;border:0;border-radius:10px;padding:11px;font-size:15px;font-weight:700}
+  .scancard.done{background:var(--green-soft);color:var(--green);border:1px solid var(--green)} .scankb{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 12px;font-size:16px}
+  #scanManClose{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 12px}
+  .locscan{width:100%;margin:6px 0 10px}
+  #saveStat{font-size:12px;color:var(--muted);text-align:right;min-height:16px;margin-top:-2px}
+  .chargeBtn{display:inline-block;margin-top:8px;padding:8px 14px;border-radius:8px;background:#fff;color:#c62828;font-weight:700;text-decoration:none;border:1px solid #c62828}
+  #banner{display:none;margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff0f0;color:var(--bad);font-size:14px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 6px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
+  .stat b{display:block;font-size:18px} .stat span{font-size:11px;color:var(--muted)}
+  .tabs{display:flex;gap:6px;overflow-x:auto;padding:6px 0}
+  .tab{flex:none;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 10px;font-size:13px;text-align:left}
+  .tab.on{border-color:var(--green);background:var(--green-soft)} .tab small{display:block;color:var(--muted);font-size:11px}
+  .viewer{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px}
+  .stage{position:relative;line-height:0} .stage img{width:100%;border-radius:8px}
+  .stage svg{position:absolute;inset:0;width:100%;height:100%}
+  .stage rect{fill:rgba(255,212,59,.08);stroke:var(--box);stroke-width:1.5;vector-effect:non-scaling-stroke}
+  .stage rect.hit{stroke:var(--hit);fill:rgba(47,158,68,.25);stroke-width:3}
+  .stage rect.sel{stroke:var(--sel);fill:rgba(232,89,12,.3);stroke-width:4}
+  .vinfo{font-size:13px;color:var(--muted);padding:6px 2px 0;line-height:1.5}
+  .spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-1px;margin-right:4px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .filters{display:flex;gap:6px;margin:12px 0 4px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:6px 12px;font-size:13px}
+  .chip.on{background:var(--green);border-color:var(--green);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0}
+  input,select,textarea{font-size:16px !important}
+  button,a,label,.card,.cand,#ov rect{touch-action:manipulation}
+  .card.hit{border-color:var(--hit);box-shadow:0 0 0 2px rgba(47,158,68,.2)} .card.sel{border-color:var(--sel)}
+  .row1{display:flex;gap:10px}
+  .thumbs{flex:none;width:52px;display:flex;flex-direction:column;align-items:center;gap:4px}
+  .thumbs canvas{max-width:46px;max-height:130px;border-radius:4px;background:var(--line)} .thumbs img{width:46px;border-radius:3px}
+  .thumbs button{border:0;background:none;color:var(--green);font-size:11px;text-decoration:underline;padding:0}
+  .body{flex:1;min-width:0}
+  .meta{font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .badge{font-size:11px;padding:1px 7px;border-radius:99px;color:#fff} .bh{background:var(--hit)} .bm{background:var(--warn)} .bl{background:var(--bad)} .bn{background:#868e96}
+  .ttl{font-weight:700;font-size:15px;margin:3px 0;line-height:1.35}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+  .box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+  .box span{display:block;font-size:11px;color:var(--muted)} .box b{font-size:17px}
+  .profit b{font-size:20px} .profit.plus b{color:var(--hit)} .profit.minus b{color:var(--bad)}
+  .cost{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;color:var(--muted)}
+  .sclear{font-size:12px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--muted)}
+  .cost input{width:90px;font-size:17px;font-weight:700;padding:4px 8px;border:1px solid var(--line);border-radius:8px}
+  .conds{font-size:12px;color:var(--muted);margin-top:4px}
+  .graph{width:100%;aspect-ratio:5/2;object-fit:contain;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
+  .card.flash{animation:flash 1.6s ease-out} @keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--sel)}100%{box-shadow:none}}
+  .btns{display:flex;gap:6px;margin-top:8px}
+  .btns a,.btns button{flex:1;text-align:center;text-decoration:none;padding:10px 4px;border-radius:10px;font-weight:700;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .btns .keepa{background:var(--keepa);color:#fff;border-color:var(--keepa)} .btns .on{background:var(--mark);color:#fff;border-color:var(--mark)}
+  .q{width:100%;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;margin-top:4px}
+  .empty{color:var(--muted);text-align:center;padding:16px}
+  #reloadAsk{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
+  #reloadAsk.on{display:flex}
+  .askbox{background:var(--card);border-radius:16px;padding:20px;width:100%;max-width:340px;text-align:center}
+  .askbox b{font-size:17px} .askbox p{color:var(--muted);font-size:14px;margin:8px 0 16px}
+  .askbtns{display:flex;gap:10px} .askbtns>*{flex:1;padding:12px;border-radius:12px;font-size:15px;font-weight:700;text-align:center;text-decoration:none}
+  #clearYes{background:var(--bad);color:#fff;border:0} .ghost.danger{width:100%;color:var(--bad);margin-top:14px}
+  #reloadNo{border:1px solid var(--line);background:var(--card);color:var(--ink)} #reloadYes{background:var(--green);color:#fff;border:0}
+  #locator{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:20;padding:10px 10px 90px}
+  #locator.open{display:flex}
+  .locsheet{background:var(--card);width:100%;max-width:640px;max-height:94vh;overflow:auto;border-radius:16px;padding:12px}
+  .lochead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .lochead b{font-size:15px;line-height:1.35} .lochead button{border:0;background:var(--bg);border-radius:99px;width:36px;height:36px;font-size:16px;flex:none}
+  .locwhere{font-size:18px;font-weight:700;color:var(--sel);margin:6px 0 8px}
+  #locZoom,#locFull{width:100%;display:block;border-radius:10px;background:#000}
+  .thumbs canvas,.thumbs img{cursor:pointer}
+  #live{position:fixed;inset:0;background:#000;display:none;z-index:40;flex-direction:column}
+  #live.on{display:flex}
+  #live .lvwrap{position:relative;flex:1;overflow:hidden}
+  #live video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #live .guide{position:absolute;left:6%;right:6%;top:50%;height:22%;transform:translateY(-50%);border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+  #live .guide:after{content:"";position:absolute;left:4%;right:4%;top:50%;border-top:2px solid #ff3b30}
+  #live .lvmsg{position:absolute;left:0;right:0;top:12px;text-align:center;color:#fff;font-size:15px;font-weight:700;text-shadow:0 1px 3px #000;padding:0 12px}
+  #live .lvbtns{display:flex;gap:8px;padding:10px 10px calc(12px + env(safe-area-inset-bottom));background:#111}
+  #live .lvbtns button{flex:1;border:0;border-radius:12px;padding:12px 6px;font-size:13px;font-weight:700;background:#333;color:#fff}
+  #live .lvbtns #liveShot{background:var(--green)}
+  #bookSheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:15}
+  #bookSheet.on{display:flex}
+  #bookSheet .bsin{background:var(--bg);width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:10px 10px calc(16px + env(safe-area-inset-bottom))}
+  #bookSheet .bshead{display:flex;gap:8px;justify-content:space-between;align-items:center;margin-bottom:6px}
+  #bookSheet .bshead button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;font-size:14px}
+  #bookSheet .card{margin:0}
+  #settings{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:flex-end;justify-content:center;z-index:10}
+  #settings.open{display:flex}
+  .sheet{background:var(--card);width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:16px 16px 28px;max-height:90vh;overflow:auto}
+  .field{margin:12px 0} .field label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+  .field input{width:100%;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:10px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{flex:1;border:0;background:var(--card);color:var(--muted);padding:10px 4px;font-size:14px}
+  .seg button.on{background:var(--ink);color:#fff;font-weight:700}
+  .note{font-size:12px;color:var(--muted)}
+  .done{width:100%;margin-top:14px;background:var(--green);color:#fff;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>背表紙サーチ</h1><div class="topbtns"><button class="iconbtn" id="reloadBtn">↻ 更新</button><button class="iconbtn" id="openSettings">⚙ 設定</button></div></div>
+  <div class="shelfbar">
+    <button id="prevShelf" class="sub">◀ 前の棚</button>
+    <div class="shelfnow"><span class="note">いま撮っている棚</span><b id="shelfNow">棚1</b><small id="shelfCount">写真0枚</small></div>
+    <button id="nextShelf">次の棚へ ▶</button>
+  </div>
+  <label class="shoot" for="cam">📷 撮影</label>
+  <input id="cam" type="file" accept="image/*" capture="environment" hidden>
+  <label class="ghost" for="pick">🖼 写真から選ぶ（複数OK）</label>
+  <input id="pick" type="file" accept="image/*" multiple hidden>
+  <div id="banner"></div>
+  <div class="stats">
+    <div class="stat"><b id="sBooks">0</b><span>読取</span></div>
+    <div class="stat"><b id="sFound">0</b><span>商品一致</span></div>
+    <div class="stat"><b id="sHits">0</b><span>ヒット</span></div>
+    <div class="stat"><b id="sAvg">–</b><span>秒／枚</span></div>
+  </div>
+  <div id="saveStat"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="viewer" id="viewer" hidden>
+    <div class="stage"><img id="shelf" alt=""><svg id="ov" preserveAspectRatio="none"></svg></div>
+    <div class="vinfo" id="vinfo"></div>
+  </div>
+  <div class="filters" id="filters">
+    <button class="chip on" data-f="shelf">棚ごとのヒット</button>
+    <button class="chip" data-f="hitall">全部の棚のヒット</button>
+    <button class="chip" data-f="hit">この写真のヒット</button>
+    <button class="chip" data-f="all">この写真すべて</button>
+    <button class="chip" data-f="later">後で買う（全写真）</button>
+    <button class="chip" data-f="bought">仕入れた（全写真）</button>
+  </div>
+  <div id="pager" hidden></div>
+  <div id="list"><div class="empty">棚を撮影すると、利益が出る本がここに出ます。</div></div>
+</main>
+
+<input id="scanCam" type="file" accept="image/*" capture="environment" hidden>
+<div id="scanbar" hidden>
+  <div id="scanRes"></div>
+  <div class="scanrow" id="scanManual" hidden>
+    <input id="scanIn" inputmode="numeric" autocomplete="off" placeholder="ISBN か ブックオフの番号（00…）を入力して改行">
+    <button id="scanManClose">✕</button>
+  </div>
+</div>
+<div id="reloadAsk"><div class="askbox">
+  <b id="askTitle">ツールを更新しますか？</b>
+  <p id="reloadNote">最初から読み込み直します。</p>
+  <div class="askbtns"><button id="reloadNo">やめる</button><a id="reloadYes" target="_top" href="#">更新する</a><button id="clearYes" hidden>消す</button></div>
+</div></div>
+<div id="locator"><div class="locsheet">
+  <div class="lochead"><b id="locTitle"></b><button id="locClose">✕</button></div>
+  <button class="scancard locscan" id="locScan">📷 この本のバーコードを写して照合</button>
+  <div id="locWhere" class="locwhere"></div>
+  <canvas id="locFull"></canvas>
+  <div class="note" id="locZoomLabel" style="margin:8px 0 4px">拡大</div>
+  <canvas id="locZoom"></canvas>
+</div></div>
+
+<div id="live"><div class="lvwrap"><video id="liveV" playsinline muted autoplay></video><div class="guide"></div><div class="lvmsg" id="liveMsg">バーコードを白い枠の中に、赤い線に合わせて写してください</div></div>
+  <div class="lvbtns"><button id="liveShot">読めない時：今の画面で読む</button><button id="livePhoto">📷 写真で撮る</button><button id="liveClose">✕ やめる</button></div></div>
+<div id="bookSheet"><div class="bsin"><div class="bshead"><button id="bsList">一覧のこの本へ</button><button id="bsClose">✕ 閉じる</button></div><div id="bsBody"></div></div></div>
+<div id="settings"><div class="sheet">
+  <h2 style="font-size:17px;margin:0">設定</h2>
+  <div class="field"><label>ヒットにする利益（円以上）</label><input id="fProfit" type="number" inputmode="numeric"></div>
+  <div class="field"><label>ランキングの上限（位以内、0で条件なし）</label><input id="fRank" type="number" inputmode="numeric"></div>
+  <div class="field"><label>仕入れ値の初期値（円）</label><input id="fCost" type="number" inputmode="numeric"></div>
+  <div class="field"><label>FBA納品の送料など（1冊あたり・円）</label><input id="fInbound" type="number" inputmode="numeric"></div>
+  <div class="field"><label>ヒット判定に使う中古価格</label>
+    <div class="seg" id="accSeg"><button data-v="true">「可」を除いた最安</button><button data-v="false">すべての中古の最安</button></div></div>
+  <div class="field"><label>中古の出品者がいない商品・価格データがない商品</label>
+    <div class="seg" id="noSellerSeg"><button data-v="true">ヒットにする</button><button data-v="false">ヒットにしない</button></div>
+    <div class="note">「ヒットにする」で、ヒット商品と一緒に一覧に出します。ランキングの上限を決めている場合は、それより売れている商品だけヒットにします。</div></div>
+  <div class="field" id="pairField" hidden><label>新しい画面（バーコードを写すだけで読める版）</label>
+    <a class="chargeBtn" id="pairLink" href="#" target="_blank" rel="noopener">📱 新しい画面を開く</a>
+    <div class="note" id="pairNote2">このスマホで押すと、このスマホがつながった状態で新しい画面が開きます。開いたらホーム画面に追加しておくと便利です。リンクには鍵が入っているので、人に送らないでください。</div></div>
+  <div class="field"><label>Claude APIのクレジット</label>
+    <div id="creditInfo" class="credit">読み込み中…</div>
+    <a class="chargeBtn" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">💳 チャージ画面を開く（Claude Console）</a>
+    <div class="creditset"><input id="creditBase" inputmode="decimal" placeholder="Consoleで見た残高（ドル）例 4.25"><button id="creditSave">残高を合わせる</button></div>
+    <div class="note">このツールが使ったAIの料金を自分で数えて、残りの目安を出します。たまにClaude Consoleで実際の残高を見て、ここに入れて合わせてください。</div></div>
+  <div class="field"><label>読み取りAI</label>
+    <div class="seg" id="modelSeg"><button data-v="quick">安い・速い（Haiku）</button><button data-v="accurate">精度重視（Sonnet）</button></div></div>
+  <div class="field"><label>写真の区切り方</label>
+    <div class="seg" id="gridSeg"><button data-v="2x2">4分割</button><button data-v="3x2">6分割</button><button data-v="3x3">9分割</button></div>
+    <div class="note">細かいほど小さい文字も読めますが、時間と料金が増えます。</div></div>
+  <button class="done" id="closeSettings">保存して閉じる</button>
+  <button class="ghost danger" id="clearAll">読み込んだ写真と結果をすべて消す</button>
+</div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const yen = v => v == null ? "—" : "¥" + Math.round(v).toLocaleString("ja-JP");
+const keepaPage = asin => "https://keepa.com/#!product/5-" + asin;
+const keepaGraph = asin => "https://graph.keepa.com/pricehistory.png?asin=" + asin + "&domain=co.jp&used=1&salesrank=1&range=365";
+const amazonPage = asin => "https://www.amazon.co.jp/dp/" + asin;
+/* ---------- サーバーとのやり取り ----------
+ * ・今のツール（Googleの中）：google.script.run
+ * ・新しい画面（Googleの外のページ）：鍵を付けて受け口（doPost）に送る。鍵とURLはこのスマホの中にだけ保存 */
+const IN_GAS = !!(window.google && google.script && google.script.run);
+const API = (() => {
+  if (IN_GAS) return null;
+  try { // 「新しい画面を開く」から来たとき：#k=鍵&api=受け口 を保存して、アドレスから消す
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("k") && h.get("api")){ localStorage.setItem("bbs_k", h.get("k")); localStorage.setItem("bbs_api", h.get("api")); }
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  } catch (e) {}
+  let k = null, u = null; try { k = localStorage.getItem("bbs_k"); u = localStorage.getItem("bbs_api"); } catch (e) {}
+  // 開いたままの画面に鍵入りリンクで来たとき（同じページ内の移動）も、保存して開き直す
+  window.addEventListener("hashchange", () => { if (/[#&]k=/.test(location.hash)) location.reload(); });
+  return {k, u};
+})();
+const call = (fn, ...args) => IN_GAS
+  ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
+  : (async () => {
+      if (!API.k || !API.u){ showPair(); throw new Error("このスマホはまだつながっていません"); }
+      let r;
+      for (let i = 0; i < 3; i++){ // 通信の一時的な失敗は少し待って2回までやり直す
+        try { r = await fetch(API.u, {method: "POST", body: JSON.stringify({k: API.k, f: fn, a: args})}); break; }
+        catch (e){ if (i === 2) throw new Error("通信できませんでした（電波を確認してください）"); await new Promise(z => setTimeout(z, 1500 * (i + 1))); }
+      }
+      let j; try { j = await r.json(); } catch (e){ throw new Error("サーバーの返事を読めませんでした（" + r.status + "）"); }
+      if (!j.ok){ if (j.e === "KEY_NG"){ showPair(true); } throw new Error(j.e === "KEY_NG" ? "このスマホの鍵が使えません" : j.e); }
+      return j.r;
+    })();
+// まだつながっていない（または鍵が古い）ときの案内
+function showPair(ng){
+  if (document.getElementById("pairNote")) return;
+  const d = document.createElement("div"); d.id = "pairNote";
+  d.innerHTML = "<b>" + (ng ? "このスマホの鍵が使えなくなっています。" : "このスマホは、まだツールにつながっていません。") + "</b><br>今までのツール（Googleの画面）を開いて、⚙ 設定の「新しい画面を開く」を押してください。押すと、このスマホがつながった状態でこの画面が開きます。";
+  d.style.cssText = "background:#fff3bf;border:1px solid #f59f00;border-radius:12px;padding:12px;margin:10px 0;font-size:14px;line-height:1.6";
+  const m = document.querySelector("main"); (m || document.body).prepend(d);
+}
+
+let S = {grid:"3x2", model:"quick", cost:110, inbound:50, profit:1000, rank:0, excludeAcceptable:true, noSellerHit:true};
+const photos = []; let cur = null, filter = "shelf", viewShelf = null, selected = null, seq = 0, halted = false, noCredit = false, probing = false, creditTimer = null, shelfNo = 1;
+const photoLabel = p => "棚" + p.shelf + "-" + p.no;
+function paintShelfBar(){
+  $("#shelfNow").textContent = "棚" + shelfNo;
+  $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚";
+  $("#prevShelf").disabled = shelfNo <= 1;
+}
+$("#nextShelf").onclick = () => {
+  if (!photos.some(p => p.shelf === shelfNo)) return; // 空の棚は飛ばさない
+  shelfNo++; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0);
+};
+// 前の棚に戻って撮り足す（撮った写真はその棚の続きの番号になる）
+$("#prevShelf").onclick = () => {
+  if (shelfNo <= 1) return;
+  shelfNo--; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0);
+};
+const readQ = [], lookQ = []; let readRun = 0, lookRun = 0;
+const store = (() => { try { return JSON.parse(localStorage.getItem("bbs_marks") || "{}"); } catch { return {}; } })();
+const saveStore = () => { try { localStorage.setItem("bbs_marks", JSON.stringify(store)); } catch {} };
+
+/* ---------- settings ---------- */
+function bindSeg(id, key, conv){
+  const seg = $(id);
+  const paint = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", conv(b.dataset.v) === S[key]));
+  seg.querySelectorAll("button").forEach(b => b.onclick = () => { S[key] = conv(b.dataset.v); paint(); });
+  seg._paint = paint; paint();
+}
+const str = v => v, bool = v => v === "true";
+function paintSettings(){ ["#accSeg","#noSellerSeg","#modelSeg","#gridSeg"].forEach(id => $(id)._paint()); }
+bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#gridSeg","grid",str);
+$("#openSettings").onclick = () => { $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; $("#fInbound").value=S.inbound; paintSettings(); $("#settings").classList.add("open"); };
+$("#closeSettings").onclick = async () => {
+  S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0; S.inbound=+$("#fInbound").value||0;
+  $("#settings").classList.remove("open"); renderAll();
+  try { S = await call("saveSettings", S); } catch(e) {}
+};
+call("getSettings").then(s => { S = Object.assign({noSellerHit:true}, s); paintSettings(); renderAll(); }).catch(() => {});
+if (IN_GAS) call("getAppUrl").then(u => { if (u) document.getElementById("reloadYes").href = u; }).catch(() => {});
+else { const ry = document.getElementById("reloadYes"); ry.href = location.pathname; ry.removeAttribute("target"); if (!API.k) showPair(); }
+document.getElementById("reloadBtn").addEventListener("click", () => {
+  $("#askTitle").textContent = "ツールを更新しますか？"; $("#reloadYes").hidden = false; $("#clearYes").hidden = true;
+  document.getElementById("reloadNote").textContent = photos.length
+    ? "読み込んだ写真と結果は保存されているので、更新しても消えません。" : "最初から読み込み直します。";
+  document.getElementById("reloadAsk").classList.add("on");
+});
+document.getElementById("reloadNo").addEventListener("click", () => document.getElementById("reloadAsk").classList.remove("on"));
+document.getElementById("reloadAsk").addEventListener("click", e => { if (e.target.id === "reloadAsk") e.currentTarget.classList.remove("on"); });
+document.getElementById("reloadYes").addEventListener("click", e => {
+  if (e.currentTarget.getAttribute("href") === "#") { e.preventDefault(); location.reload(); }
+});
+
+/* ---------- 保存と復元（画面が消えてもデータを残す） ---------- */
+let db = null;
+const dbReady = new Promise(res => {
+  try {
+    const rq = indexedDB.open("sebyoushi", 1);
+    rq.onupgradeneeded = () => { rq.result.createObjectStore("images"); rq.result.createObjectStore("state"); };
+    rq.onsuccess = () => { db = rq.result; res(db); };
+    rq.onerror = () => res(null);
+  } catch (e) { res(null); }
+});
+const idb = (storeName, mode, fn) => new Promise((res, rej) => {
+  if (!db) return rej(new Error("no db"));
+  const tx = db.transaction(storeName, mode), st = tx.objectStore(storeName); let out;
+  const r = fn(st); if (r) r.onsuccess = () => { out = r.result; };
+  tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+});
+let saveWarned = false;
+function saveFailed(){ if (!saveWarned){ saveWarned = true; showBanner("この端末に保存できませんでした。画面を閉じるとデータが消えるので注意してください。"); } }
+async function savePhotoImage(p){
+  await dbReady;
+  if (db){
+    try {
+      const blob = await new Promise(r => p.cv.toBlob(r, "image/jpeg", 0.85));
+      const buf = await blob.arrayBuffer();
+      await idb("images", "readwrite", st => st.put(buf, p.id));
+    } catch (e) {}
+  }
+  uploadPhoto(p); // ドライブへは裏で送る
+}
+function smallJpeg(p){
+  const sc = Math.min(1, 2400 / Math.max(p.w, p.h));
+  const c = document.createElement("canvas"); c.width = Math.round(p.w*sc); c.height = Math.round(p.h*sc);
+  c.getContext("2d").drawImage(p.cv, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.8).split(",")[1];
+}
+async function uploadPhoto(p){
+  if (p.backedUp || p.uploading || !p.cv) return;
+  p.uploading = true;
+  try { await call("saveBackupPhoto", p.id, smallJpeg(p)); p.backedUp = true; saveSoon(); }
+  catch (e) { /* 次の保存のときにもう一度送る */ }
+  finally { p.uploading = false; paintSaveStat(); }
+}
+function snapshot(){
+  return {
+    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(),
+    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo})),
+    books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
+  };
+}
+let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false;
+let savedLocal = null, savedDrive = null, driveErr = false;
+function saveSoon(){
+  if (restoring) return; dirty = true;
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600);
+  if (!driveTimer) driveTimer = setTimeout(saveDrive, 3000);
+}
+async function saveNow(){
+  clearTimeout(saveTimer); saveTimer = null;
+  if (restoring || !db) return;
+  try { await idb("state", "readwrite", st => st.put(snapshot(), "main")); savedLocal = new Date(); } catch (e) {}
+  paintSaveStat();
+}
+async function saveDrive(){
+  driveTimer = null;
+  if (restoring) return;
+  if (driveBusy){ driveTimer = setTimeout(saveDrive, 3000); return; }
+  if (!dirty) return;
+  dirty = false; driveBusy = true;
+  photos.forEach(p => { if (!p.backedUp) uploadPhoto(p); });
+  try { await call("saveBackupState", JSON.stringify(snapshot())); savedDrive = new Date(); driveErr = false; }
+  catch (e) { driveErr = true; dirty = true; driveTimer = setTimeout(saveDrive, 15000); }
+  driveBusy = false; paintSaveStat();
+}
+function paintSaveStat(){
+  const el = $("#saveStat"); if (!el) return;
+  if (!photos.length){ el.textContent = ""; return; }
+  const hm = d => d ? d.toLocaleTimeString("ja-JP", {hour:"2-digit", minute:"2-digit"}) : "";
+  const waiting = photos.filter(p => !p.backedUp).length;
+  el.style.color = driveErr ? "var(--bad)" : "";
+  el.textContent = driveErr
+    ? "⚠ ドライブに保存できていません（再試行中）" + (savedLocal ? "・端末には保存済み " + hm(savedLocal) : "")
+    : (savedDrive ? "✓ 保存済み " + hm(savedDrive) : "保存中…") + (waiting ? "（写真" + waiting + "枚を送信中）" : "");
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden"){ saveNow(); if (dirty) saveDrive(); } });
+window.addEventListener("pagehide", saveNow);
+
+const restored = (async () => {
+  await dbReady;
+  let st = null;
+  try {
+    let local = null, remote = null;
+    if (db){ try { local = await idb("state", "readonly", s => s.get("main")); } catch (e) {} }
+    showInfo("前回のデータを確認しています…", true);
+    try { const j = await call("loadBackupState"); if (j) remote = JSON.parse(j); } catch (e) {}
+    st = (remote && (!local || (remote.savedAt||0) > (local.savedAt||0))) ? remote : local;
+    if (!st || !st.photos || !st.photos.length){ hideBanner(); st = null; return; }
+    // 結果（本・価格）は保存したものをそのまま、すぐに出す。写真はあとから埋める
+    for (const m of st.photos){
+      photos.push(Object.assign({}, m, {url: null, cv: null, books: [], read: m.tiles.filter(t => t.done).length, looked: 0, pendingLook: 0}));
+    }
+    for (const o of st.books){
+      const p = photos.find(x => x.id === o.pid); if (!p) continue;
+      const b = Object.assign({}, o); delete b.pid; delete b.recheck; b.photo = p; p.books.push(b);
+    }
+    seq = st.seq || 0; shelfNo = st.shelfNo || 1;
+    cur = photos.filter(p => p.shelf === shelfNo).pop() || photos.find(p => p.id === st.curId) || photos[photos.length-1] || null;
+    let resumed = 0;
+    for (const p of photos){
+      // 途中で止まっていた価格検索だけ続ける（終わっている本の価格は前回のまま）
+      p.books.forEach(b => { if (b.status === "error"){ b.status = "looking"; delete b._retried; } });
+      p.books.forEach(b => { // 一部しか読めなかった本の、書名が合わない当て推量の結果は外す（2026-12-17・1回だけ）
+        if (b.status === "done" && !b._rs3 && !b.chosen && !b.verified && !b._manual && b.asin && titleMatch(b.t, b.title) < 0.4){ b._rs3 = true; b.status = "looking"; delete b._retried; delete b._rs2; } });
+      p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
+      const waiting = p.books.filter(b => b.status === "looking");
+      for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(() => lookup(p, part)); resumed++; }
+      p.books.forEach(b => { delete b._inPrice; });
+      const priceNg = p.books.filter(b => b.asin && (b.status === "pricing" || (b.status === "done" && b.error)));
+      if (priceNg.length){ priceNg.forEach(b => delete b._pr); queuePrice(priceNg); resumed++; }
+      if (p.tiles.some(t => !t.done)) resumed++;
+      if (!p.tiles.every(t => t.done) || p.pendingLook) p.t1 = null;
+    }
+    hideBanner();
+    showInfo("前回のデータを復元しました（写真" + photos.length + "枚・" + photos.reduce((n,p) => n + p.books.length, 0) + "冊）" + (resumed ? "。途中だった読み取り・検索を続けます。" : "。"));
+  } catch (e) { /* 復元できなくても新しく使える */ }
+  finally {
+    restoring = false; paintShelfBar(); renderAll(); pump(); paintSaveStat();
+    if (st) loadRestoredPhotos();
+  }
+})();
+/* 写真を裏で読み込む（4枚ずつ並行）。読み込めた写真から棚の画像・背表紙の切り抜きが出る */
+async function loadRestoredPhotos(){
+  const todo = photos.filter(p => !p.cv);
+  const one = async p => {
+    let blob = null;
+    if (db){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
+    if (!blob && p.backedUp){
+      try { const b64 = await call("loadBackupPhoto", p.id); if (b64) blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); } catch (e) {}
+    }
+    if (!blob) return;
+    let img; try { img = await loadImage(blob); } catch { return; }
+    const cv = document.createElement("canvas"); cv.width = p.w; cv.height = p.h; cv.getContext("2d").drawImage(img, 0, 0, p.w, p.h);
+    p.url = img.src; p.cv = cv;
+    p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
+    for (const t of p.tiles) if (!t.done) readQ.push(() => readTile(p, t)); // 途中だった読み取りを続ける
+    if (!p.backedUp) uploadPhoto(p);
+    renderAll(); pump();
+  };
+  for (let i = 0; i < todo.length; i += 4) await Promise.all(todo.slice(i, i + 4).map(one));
+}
+function showInfo(t, stay){ const b = $("#banner"); b.textContent = t; b.style.display = "block"; b.style.background = "#e3f1eb"; b.style.color = "#1f6b52"; if (!stay) setTimeout(() => { if (b.textContent === t) hideBanner(); }, 10000); }
+
+/* Claude APIのクレジット残りの目安 */
+const JPY = 155;
+function paintCredit(sp){
+  const el = $("#creditInfo"); if (!el) return;
+  const y = v => "約" + Math.round(v * JPY).toLocaleString("ja-JP") + "円";
+  const d = v => "$" + v.toFixed(2);
+  if (!sp){ el.textContent = "読み込めませんでした"; return; }
+  const left = sp.base == null ? null : sp.base - sp.usd;
+  el.innerHTML = (left == null
+      ? "残りの目安：<b>まだ残高が入っていません</b><br>"
+      : "残りの目安：<b" + (left < 1 ? ' style="color:var(--bad)"' : "") + ">" + d(Math.max(0, left)) + "（" + y(Math.max(0, left)) + "）</b><br>")
+    + "今日使った額：" + d(sp.today) + "（" + y(sp.today) + "）<br>"
+    + (sp.since ? new Date(sp.since).toLocaleDateString("ja-JP") + "から使った額：" + d(sp.usd) + "（" + y(sp.usd) + "）" : "");
+}
+function loadCredit(){ call("getSpend").then(paintCredit).catch(() => paintCredit(null)); }
+$("#openSettings").addEventListener("click", loadCredit);
+// 今のツール（Googleの中）だけ：新しい画面へのリンク（鍵入り）を用意しておく。押したときにすぐ開けるように先に取っておく
+if (IN_GAS) $("#openSettings").addEventListener("click", () => {
+  call("getPairLink").then(u => {
+    if (!u) return;
+    $("#pairField").hidden = false; $("#pairLink").href = u;
+  }).catch(() => {});
+});
+$("#creditSave").onclick = () => {
+  const v = parseFloat(String($("#creditBase").value).replace(/[^0-9.]/g, ""));
+  if (!(v >= 0)) return;
+  call("setCreditBase", v).then(sp => { $("#creditBase").value = ""; paintCredit(sp); }).catch(e => alertText(String(e.message || e)));
+};
+function alertText(t){ $("#creditInfo").textContent = t; }
+
+/* すべて消す */
+$("#clearAll").onclick = () => {
+  $("#settings").classList.remove("open");
+  $("#askTitle").textContent = "写真と結果をすべて消しますか？";
+  $("#reloadNote").textContent = "読み込んだ写真・読み取り結果・仕入れ値の入力が消えます。元に戻せません。（後で買う・仕入れたの印は残ります）";
+  $("#reloadYes").hidden = true; $("#clearYes").hidden = false;
+  $("#reloadAsk").classList.add("on");
+};
+$("#clearYes").onclick = async () => {
+  $("#reloadAsk").classList.remove("on");
+  readQ.length = 0; lookQ.length = 0; priceQ.length = 0; halted = true;
+  photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1;
+  try { await idb("images", "readwrite", st => st.clear()); await idb("state", "readwrite", st => st.clear()); } catch (e) {}
+  try { await call("clearBackup"); } catch (e) {}
+  savedLocal = savedDrive = null; driveErr = false; dirty = false;
+  halted = false; $("#viewer").hidden = true; paintShelfBar(); renderAll();
+};
+
+/* ---------- capture ---------- */
+$("#cam").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
+$("#pick").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
+const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
+
+async function addPhoto(file){
+  await restored;
+  halted = false; hideBanner();
+  let img; try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); }
+  const sc = Math.min(1, 3600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.round(img.naturalWidth*sc), h = Math.round(img.naturalHeight*sc);
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; cv.getContext("2d").drawImage(img, 0, 0, w, h);
+  let [cols] = S.grid.split("x").map(Number);
+  // 上下の区切りでは大きく重ねる（区切りにかかる背表紙も、どこかの区画には上から下まで丸ごと入る）
+  // AIは長辺1568px・約115万画素を超える画像を縮めてしまい、細い背表紙の文字がつぶれる → 1区画がそれ以下になるよう分ける
+  const ov = Math.round(0.19 * Math.max(w, h));
+  const rows = h <= 1500 ? 1 : Math.ceil((h - ov) / (1500 - ov));
+  const th = rows <= 1 ? h : Math.round((h + (rows - 1) * ov) / rows);
+  while (((w/cols)*1.14 * th > 1150000 || (w/cols)*1.14 > 1568) && cols < 8) cols++;
+  const tiles = [], stepY = rows <= 1 ? 0 : (h - th) / (rows - 1);
+  for (let r=0; r<rows; r++) for (let c=0; c<cols; c++){
+    const tw=w/cols, ov=0.07;
+    const x0=Math.max(0,c*tw-tw*ov), x1=Math.min(w,(c+1)*tw+tw*ov), y0=Math.round(r*stepY), y1=Math.min(h, y0+th);
+    tiles.push({x:Math.round(x0), y:y0, w:Math.round(x1-x0), h:Math.round(y1-y0)});
+  }
+  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: shelfNo, no: photos.filter(x => x.shelf === shelfNo).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
+  photos.push(p); cur = p; if (viewShelf !== shelfNo) { viewShelf = null; list_reset(); } paintShelfBar();
+  await savePhotoImage(p);
+  tiles.forEach(t => readQ.push(() => readTile(p, t)));
+  pump(); renderAll(); warnLowCredit();
+}
+let lowWarned = 0;
+function warnLowCredit(){ // 残りの目安が$1を切ったら、30分に1回だけ知らせる
+  if (Date.now() - lowWarned < 30*60*1000) return;
+  call("getSpend").then(sp => {
+    if (!sp || sp.base == null) return;
+    const left = sp.base - sp.usd;
+    if (left < 1){ lowWarned = Date.now();
+      creditBanner("Claudeのクレジットが残り少なくなっています（目安 $" + Math.max(0, left).toFixed(2) + "・約" + Math.round(Math.max(0, left) * JPY) + "円）。早めにチャージしてください", "#f9a825", "#000"); }
+  }).catch(() => {});
+}
+
+function pump(){
+  while (!halted && !noCredit && readRun < (probing ? 1 : 14) && readQ.length){ const j = readQ.shift(); readRun++; j().finally(() => { readRun--; pump(); }); }
+  while (!halted && lookRun < 3 && lookQ.length){ const j = lookQ.shift(); lookRun++; j().finally(() => { lookRun--; pump(); }); }
+}
+
+async function readTile(p, t){
+  const c = document.createElement("canvas");
+  const sc = Math.min(1, 1568 / Math.max(t.w, t.h));
+  c.width = Math.round(t.w*sc); c.height = Math.round(t.h*sc);
+  c.getContext("2d").drawImage(p.cv, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
+  const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+  let found = [];
+  try { found = await call("readTile", b64, S.model, {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1}); }
+  catch (e) {
+    const msg = String(e.message || e);
+    if (/クレジット切れ/.test(msg)) { // このタイルは未完了のまま残し、チャージ後に続きから読む
+      readQ.unshift(() => readTile(p, t)); // 列に戻して、チャージ確認後に自動で読み直す
+      if (probing){ probing = false; noCredit = true; saveNow(); renderAll(); return; } // まだチャージされていない
+      noCredit = true; creditBanner(msg + "（チャージすると自動で続きを読み始めます）", "#c62828", "#fff", true); // 読み取りだけ止める。Amazon検索は続ける
+      startCreditWatch(); saveNow(); renderAll(); return;
+    }
+    if (/APIキー|CLAUDE_API_KEY|401/i.test(msg)){ showBanner(msg); halted = true; }
+    else if ((t._try || 0) < 3){ // 混雑(429/529)や通信の失敗は、この区画だけ少し待って読み直す（読んだことにしない）
+      t._try = (t._try || 0) + 1;
+      setTimeout(() => { readQ.push(() => readTile(p, t)); pump(); }, 8000 * t._try);
+      return;
+    } else showBanner(msg);
+  }
+  if (probing){ // チャージを確認できた → 続きを全部読む
+    probing = false; stopCreditWatch(); showBanner("クレジットを確認できました。続きを読んでいます");
+    const bn = $("#banner"); bn.style.background = "#e8f5e9"; bn.style.color = "#1b5e20"; setTimeout(hideBanner, 6000);
+  }
+  const fresh = [];
+  for (const o of (found || [])) { const b = addBook(p, t, o); if (b) fresh.push(b); }
+  t.done = true; p.read++;
+  if (fresh.length){ p.pendingLook++; lookQ.push(() => lookup(p, fresh)); }
+  checkDone(p); renderAll(); pump();
+}
+
+const norm = s => (s||"").replace(/[\s　・･:：\-ー－()（）「」『』]/g,"").toLowerCase();
+function addBook(p, t, o){
+  const title = String(o.t||"").trim(); if (!title) return null;
+  let box = null;
+  if (Array.isArray(o.b) && o.b.length === 4 && o.b.every(n => isFinite(n))){
+    const [l,tp,r,bt] = o.b.map(Number);
+    box = {x1:t.x+Math.min(l,r)/1000*t.w, y1:t.y+Math.min(tp,bt)/1000*t.h, x2:t.x+Math.max(l,r)/1000*t.w, y2:t.y+Math.max(tp,bt)/1000*t.h};
+  }
+  const n = norm(title);
+  if (p.books.some(x => norm(x.t) === n && (!x.box || !box || overlap(x.box, box) > 0.15))) return null;
+  if (box){
+    // 同じ背表紙を2つの区画で読んだもの（片方は途中で切れている）→ 背表紙が長く写っているほうを残す
+    const same = p.books.find(x => x.box && sameSpine(x.box, box));
+    if (same){
+      if ((box.y2 - box.y1) <= (same.box.y2 - same.box.y1) * 1.1) return null;
+      if (same.verified || same.chosen) return null; // 照合・選択済みの本はそのまま
+      const i = p.books.indexOf(same); p.books.splice(i, 1); if (same.el){ same.el.remove(); same.el = null; }
+    }
+  }
+  const b = {id: "b" + (++seq), photo: p, t: title, a: o.a||"", pub: o.p||"", v: o.v||"", conf: ["h","m","l"].includes(o.c) ? o.c : "m", box, status: "looking", cost: S.cost};
+  p.books.push(b); return b;
+}
+function sameSpine(a, b){
+  const ix = Math.max(0, Math.min(a.x2,b.x2) - Math.max(a.x1,b.x1)), iy = Math.max(0, Math.min(a.y2,b.y2) - Math.max(a.y1,b.y1));
+  const wMin = Math.min(a.x2-a.x1, b.x2-b.x1), hMin = Math.min(a.y2-a.y1, b.y2-b.y1);
+  return ix >= wMin * 0.6 && iy >= hMin * 0.6;
+}
+function overlap(a, b){
+  const ix=Math.max(0,Math.min(a.x2,b.x2)-Math.max(a.x1,b.x1)), iy=Math.max(0,Math.min(a.y2,b.y2)-Math.max(a.y1,b.y1));
+  return ix*iy / Math.max(1, Math.min((a.x2-a.x1)*(a.y2-a.y1), (b.x2-b.x1)*(b.y2-b.y1)));
+}
+
+/* 候補から選んだ本で、価格を調べ直す */
+async function chooseCand(b, c){
+  b.chosen = true; b.showCands = false; b.pinned = true; // 調べ直している間も一覧から消さない
+  if (c.asin === b.asin && b.status === "done"){ renderAll(); return; }
+  // カードは今の形のまま「確認中」を出す（縮めると画面がずれるため）
+  delete b.sell; // 別の本に変えたら、入れた出品価格は消す
+  Object.assign(b, {asin: c.asin, title: c.title, image: c.image, rank: c.rank, updating: true});
+  if (b.el && b.el._img){ b.el._img.src = c.image || ""; }
+  const p = b.photo; renderAll();
+  lookQ.push(async () => {
+    try {
+      const res = await call("lookupAsins", [{id: b.id, asin: c.asin, title: c.title, image: c.image, rank: c.rank}]);
+      const r = res[0]; ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error"].forEach(k => delete b[k]);
+      Object.assign(b, r); b.status = "done";
+    } catch (e) { showBanner(String(e.message || e)); }
+    b.updating = false; renderAll();
+  });
+  pump();
+}
+/* 本はそのまま（ASINを変えずに）、価格だけ調べ直す */
+async function relookPrices(p, books){
+  try {
+    const res = await call("lookupAsins", books.map(b => ({id: b.id, asin: b.asin, title: b.title, image: b.image, rank: b.rank})));
+    for (const r of res){
+      const b = books.find(x => x.id === r.id); if (!b) continue;
+      ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error"].forEach(k => delete b[k]);
+      Object.assign(b, r); b.status = "done"; delete b.recheck;
+    }
+  } catch (e) { books.forEach(b => { b.status = "done"; delete b.recheck; if (!b.error) b.error = String(e.message || e); }); }
+  p.pendingLook--; checkDone(p); saveSoon(); renderAll();
+}
+async function lookup(p, books){
+  try {
+    const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
+    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r);
+      if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
+    queuePrice(books.filter(b => b.status === "pricing"));
+  } catch (e) {
+    if (!books.some(b => b._retried)){ // 通信の失敗は1回だけ自動でやり直す
+      books.forEach(b => b._retried = true);
+      setTimeout(() => { lookQ.push(() => lookup(p, books)); pump(); }, 5000);
+      return;
+    }
+    books.forEach(b => b.status = "error");
+  }
+  p.pendingLook--; p.looked += books.length; checkDone(p); renderAll();
+}
+
+/* ---------- 価格（中古の出品一覧）の順番待ち ----------
+ * 本の検索とは別に、価格を調べる本をためておき、
+ *  ・まとめて窓口：10秒に1回、20冊ずつ（ためてから送るので毎回ほぼ20冊）
+ *  ・1冊ずつ窓口：2秒に1回（まとめて窓口の順番待ちの間に別枠で進める）
+ * の2つで同時に進める。 */
+const PRICE_FIELDS = ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","pv"];
+const priceQ = []; let batchBusy = false, singleBusy = false, lastBatchAt = 0, batchTimer = null;
+function queuePrice(books){
+  for (const b of books){ if (b.asin && photos.includes(b.photo) && !priceQ.includes(b)){ priceQ.push(b); b._inPrice = true; b.photo.t1 = null; } }
+  pumpPrice();
+}
+function takePrice(max, fromEnd){
+  const asins = [], list = fromEnd ? priceQ.slice().reverse() : priceQ;
+  for (const b of list){ if (!asins.includes(b.asin)){ if (asins.length >= max) break; asins.push(b.asin); } }
+  const taken = priceQ.filter(b => asins.includes(b.asin));
+  for (const b of taken) priceQ.splice(priceQ.indexOf(b), 1);
+  return {asins, taken};
+}
+function pumpPrice(){
+  if (halted || !priceQ.length) return;
+  const due = lastBatchAt + 10600;
+  if (!batchBusy){
+    if (priceQ.length >= 20 || Date.now() >= due){
+      clearTimeout(batchTimer); batchTimer = null;
+      batchBusy = true; lastBatchAt = Math.max(Date.now(), due);
+      const t = takePrice(20);
+      runPrice(t, "batch").finally(() => { batchBusy = false; pumpPrice(); });
+    } else if (!batchTimer){
+      batchTimer = setTimeout(() => { batchTimer = null; pumpPrice(); }, due - Date.now());
+    }
+  }
+  if (!singleBusy && priceQ.length){
+    singleBusy = true;
+    const t = takePrice(1, true); // 新しく入った本から1冊ずつ
+    runPrice(t, "single").finally(() => { singleBusy = false; pumpPrice(); });
+  }
+}
+async function runPrice(t, mode){
+  if (!t.asins.length) return;
+  let res = null, err = null;
+  try { res = await call("priceAsins", t.asins, mode); } catch (e) { err = String(e.message || e); }
+  const photosHit = new Set();
+  for (const b of t.taken){
+    const r = res && res.find(x => x.asin === b.asin);
+    PRICE_FIELDS.forEach(k => delete b[k]);
+    if (r){ const o = Object.assign({}, r); delete o.asin; Object.assign(b, o); } else b.error = err || "SP-API が混み合っています（価格）";
+    b.status = "done"; b._inPrice = false; photosHit.add(b.photo);
+    if (b.error && (b._pr || 0) < 4){ // 混み合って取れなかった本は、少し待ってもう一度
+      b._pr = (b._pr || 0) + 1; b._inPrice = true;
+      setTimeout(() => { b._inPrice = false; queuePrice([b]); }, 15000 * b._pr);
+    }
+  }
+  photosHit.forEach(checkDone); saveSoon(); renderAll();
+}
+/* 2冊まとめて読んだかもしれない本：同じ写真の本の中で、背表紙の幅が飛び抜けて広いもの（縦向きの本だけ） */
+function maybeMerged(b){
+  return false; // 太い本は正しく1冊と読めているので、幅だけで「まとめて読んだかも」とは判定しない（2026-12-17）
+  const bx = b.box; if (!bx || b.splitDone) return false;
+  const w = bx.x2 - bx.x1, h = bx.y2 - bx.y1; if (h < w * 1.5) return false;
+  const ws = b.photo.books.filter(x => x.box && (x.box.y2 - x.box.y1) >= (x.box.x2 - x.box.x1) * 1.5).map(x => x.box.x2 - x.box.x1).sort((a, c) => a - c);
+  if (ws.length < 4) return false;
+  const med = ws[Math.floor(ws.length / 2)];
+  return w >= med * 1.8;
+}
+/* その本の部分だけ切り出して、もう一度読む（1冊ずつに分ける） */
+async function splitReread(b){
+  const p = b.photo, bx = b.box; if (!p.cv || !bx) return;
+  const pad = 6, x = Math.max(0, bx.x1 - pad), y = Math.max(0, bx.y1 - pad), w = Math.min(p.w - x, bx.x2 - bx.x1 + pad*2), h = Math.min(p.h - y, bx.y2 - bx.y1 + pad*2);
+  b.status = "looking"; b.splitting = true; b.pinned = true; renderAll();
+  const c = document.createElement("canvas"), sc = Math.min(1568 / Math.max(w, h), 3);
+  c.width = Math.round(w*sc); c.height = Math.round(h*sc); c.getContext("2d").drawImage(p.cv, x, y, w, h, 0, 0, c.width, c.height);
+  let found = [];
+  try { found = await call("readTile", c.toDataURL("image/jpeg", 0.9).split(",")[1], "accurate"); } catch (e) {}
+  if (!found || found.length < 2){ // 分けられなかった → 元のまま
+    b.status = b.asin ? "done" : "notfound"; b.splitting = false; b.splitDone = true; renderAll(); return;
+  }
+  const i = p.books.indexOf(b); if (i >= 0) p.books.splice(i, 1);
+  if (b.el){ b.el.remove(); b.el = null; }
+  const t = {x, y, w, h}, fresh = [];
+  for (const o of found){ const nb = addBook(p, t, o); if (nb){ nb.splitDone = true; nb.pinned = true; fresh.push(nb); } }
+  if (fresh.length){ p.pendingLook++; p.t1 = null; lookQ.push(() => lookup(p, fresh)); }
+  renderAll(); pump();
+}
+/* 読めた文字が少なすぎる／AIが「推測が多い」と答えた本は、Amazonで別の本に当たっていることがある（例：「大成」だけ読めて『日本随筆大成』に当たる） */
+function shortRead(b){
+  if (b.chosen || b.verified) return false;
+  const n = String(b.t || "").replace(/[\s　・･:：\-ー－()（）「」『』【】\[\]、。,.0-9０-９]/g, "");
+  return n.length <= 3 || b.conf === "l";
+}
+// 書名の一致度（サーバーの titleScore_ と同じ考え方）：全角/半角は同じ扱い（カタカナ・ひらがな・漢字は別の文字として比べる）、副題や（文庫名）の有無は気にしない
+function titleMatch(read, title){
+  const n = s => String(s || "").normalize("NFKC").replace(/[\s　・･:：\-ー－()（）「」『』【】\[\]、。,.!！?？'"＂“”…]/g, "").toLowerCase();
+  const strip = x => String(x || "").replace(/[(（\[【][^)）\]】]*[)）\]】]/g, " ");
+  const first = x => String(x || "").split(/[ 　:：〜~―－\-]/).filter(Boolean)[0] || String(x || "");
+  const rec = (a, b) => { if (!a || !b) return 0; if (a.length === 1) return b.includes(a) ? 1 : 0; let h = 0, g = 0; for (let i = 0; i < a.length - 1; i++){ g++; if (b.includes(a.slice(i, i + 2))) h++; } return h / g; };
+  const r = n(read), a = n(strip(title)), m = n(first(read)), am = n(first(strip(title)));
+  return Math.max(rec(r, a), m.length >= 3 ? 0.9 * rec(m, a) : 0, am.length >= 3 ? 0.9 * rec(am, r) : 0);
+}
+function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook === 0 && !p.books.some(b => b.status === "pricing" || b._inPrice)){ p.t1 = Date.now(); } }
+
+/* ---------- profit ---------- */
+function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 80 + 300; return b.fees + 0.15 * (price - (b.feeBase || price)); }
+function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - (S.inbound||0); }
+function sellPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
+// 中古の出品者がいない（価格をきちんと調べた上で、中古の出品が0件）
+function noSeller(b){ return b.status === "done" && b.pv >= 3 && !b.error && b.priceUsed == null; }
+// 本は見つかったが、価格のデータが取れていない（Amazonが混み合っていた等）。見逃さないようにヒット一覧に出す
+function noData(b){ return b.status === "done" && !!b.asin && !noSeller(b) && (!!b.error || (b.priceUsed == null && b.priceUsedNoAcc == null && b.priceNew == null)); }
+function isHit(b){
+  if (S.noSellerHit && noData(b)) return !(S.rank > 0 && b.rank != null && b.rank > S.rank);
+  if (S.noSellerHit && noSeller(b)) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
+  const pr = profitOf(b, sellPrice(b));
+  if (pr == null || pr < S.profit) return false;
+  if (S.rank > 0 && (b.rank == null || b.rank > S.rank)) return false;
+  return true;
+}
+
+/* ---------- positions ---------- */
+function positions(p){
+  const xs = p.books.filter(b => b.box).sort((a,b) => a.box.y2 - b.box.y2), rows = [];
+  for (const b of xs){ const r = rows[rows.length-1]; if (r && b.box.y2 - r.mean < p.h*0.06){ r.items.push(b); r.mean = r.items.reduce((s,x)=>s+x.box.y2,0)/r.items.length; } else rows.push({mean:b.box.y2, items:[b]}); }
+  rows.forEach((r,ri) => { r.items.sort((a,b)=>(a.box.x1+a.box.x2)-(b.box.x1+b.box.x2)); r.items.forEach((b,i) => { b.row = ri+1; b.idx = i+1; }); });
+  p.books.filter(b => !b.box).forEach(b => { b.row = 99; b.idx = 0; });
+}
+
+/* ---------- render ---------- */
+/* 画面のズレ防止：表示を作り直しても、触っていたカード（なければ画面の一番上に見えているカード）が同じ位置に残るようにする */
+let anchorCard = null, anchorAt = 0;
+document.addEventListener("pointerdown", e => { const c = e.target.closest && e.target.closest("#list .card"); if (c){ anchorCard = c; anchorAt = Date.now(); } }, true);
+function pickAnchor(){
+  if (anchorCard && anchorCard.isConnected && anchorCard.closest("#list") && Date.now() - anchorAt < 15000) return anchorCard;
+  if (window.scrollY < 5) return null; // 一番上を見ているときはそのまま
+  return [...document.querySelectorAll("#list .card")].find(c => c.getBoundingClientRect().bottom > 80) || null;
+}
+function renderAll(){
+  const anc = pickAnchor(), ancTop = anc ? anc.getBoundingClientRect().top : 0;
+  renderAllInner();
+  if (anc && anc.isConnected && anc.closest("#list")){ const d = anc.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) window.scrollBy(0, d); }
+}
+function renderAllInner(){
+  saveSoon();
+  const all = photos.flatMap(p => p.books);
+  $("#sBooks").textContent = all.length;
+  $("#sFound").textContent = all.filter(b => b.status === "done").length;
+  $("#sHits").textContent = all.filter(b => b.status === "done" && isHit(b)).length;
+  const done = photos.filter(p => p.t1);
+  $("#sAvg").textContent = done.length ? (done.reduce((s,p)=>s+(p.t1-p.t0),0)/done.length/1000).toFixed(0) : "–";
+  paintTabs(); paintViewer(); paintPager(); paintList(); paintSheet();
+}
+function paintTabs(){
+  const box = $("#tabs"); box.innerHTML = "";
+  for (const p of photos.filter(p => p.shelf === curViewShelf())){ // 写真のタブは表示中の棚の分だけ
+    const hits = p.books.filter(b => b.status === "done" && isHit(b)).length;
+    const allRead = p.tiles.every(t => t.done);
+    const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
+    const b = document.createElement("button"); b.className = "tab" + (p === cur ? " on" : "");
+    b.innerHTML = photoLabel(p) + "<small>" + st + "・ヒット" + hits + "</small>";
+    b.onclick = () => { cur = p; selected = null; if (filter === "shelf" && p.shelf !== curViewShelf()){ gotoShelf(p.shelf); return; } renderAll(); }; box.append(b);
+  }
+}
+function paintViewer(){
+  if (!cur){ $("#viewer").hidden = true; return; } $("#viewer").hidden = false;
+  const img = $("#shelf");
+  if (!cur.url){ if (img.dataset.pid !== "") { img.removeAttribute("src"); img.dataset.pid = ""; } }
+  else if (img.dataset.pid !== String(cur.id)){ img.src = cur.url; img.dataset.pid = cur.id; }
+  const svg = $("#ov"); svg.setAttribute("viewBox", "0 0 " + cur.w + " " + cur.h); positions(cur);
+  svg.innerHTML = cur.books.filter(b => b.box).map(b => {
+    const cls = (b === selected ? "sel" : (b.status === "done" && isHit(b) ? "hit" : ""));
+    return '<rect data-id="' + b.id + '" class="' + cls + '" x="' + b.box.x1 + '" y="' + b.box.y1 + '" width="' + (b.box.x2-b.box.x1) + '" height="' + (b.box.y2-b.box.y1) + '"/>';
+  }).join("");
+  // タップした位置にいちばん合う本を選ぶ（枠が重なっていても、上に描かれた隣の本ではなく、指の位置を含むいちばん細い枠＝その本）
+  svg.onclick = e => {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const m = svg.getScreenCTM(); if (!m) return;
+    const q = pt.matrixTransform(m.inverse());
+    const withBox = cur.books.filter(b => b.box);
+    const inside = withBox.filter(b => q.x >= b.box.x1 && q.x <= b.box.x2 && q.y >= b.box.y1 && q.y <= b.box.y2);
+    const cx = b => (b.box.x1 + b.box.x2) / 2;
+    let pick = null;
+    if (inside.length) pick = inside.sort((a, b) => Math.abs(cx(a) - q.x) / (a.box.x2 - a.box.x1 + 1) - Math.abs(cx(b) - q.x) / (b.box.x2 - b.box.x1 + 1) || (a.box.x2 - a.box.x1) - (b.box.x2 - b.box.x1))[0];
+    else { // 枠のすき間をタップしたときは、同じ段でいちばん近い本
+      const near = withBox.filter(b => q.y >= b.box.y1 && q.y <= b.box.y2).sort((a, b) => Math.abs(cx(a) - q.x) - Math.abs(cx(b) - q.x))[0];
+      if (near && Math.abs(cx(near) - q.x) < cur.w * 0.03) pick = near;
+    }
+    if (pick) openBookSheet(pick);
+  };
+  const hits = cur.books.filter(b => b.status === "done" && isHit(b)).length;
+  if (!cur.url){ $("#vinfo").innerHTML = '<span class="spinner"></span>棚の写真を読み込んでいます…（本と価格は前回のまま表示しています）'; return; }
+  $("#vinfo").innerHTML = cur.t1
+    ? photoLabel(cur) + "：" + cur.books.length + "冊を読み取り、ヒット" + hits + "冊（" + ((cur.t1-cur.t0)/1000).toFixed(0) + "秒）。緑の枠がヒットです。" +
+      (cur.cv && !cur.edgeRedo ? '<br><button class="redoEdge">写真の一番上・一番下の段を読み直す（約' + Math.max(1, Math.round(cur.tiles.filter(t => t.y <= 0 || t.y + t.h >= cur.h - 1).length * (S.model === "accurate" ? 2.2 : 0.1))) + '円）</button>' : "")
+    : (cur.tiles.every(t => t.done)
+      ? '<span class="spinner"></span>Amazonの価格を確認しています…（背表紙の読み取りは済んでいるので、AIの料金はかかりません）'
+      : '<span class="spinner"></span>読み取り ' + cur.read + "/" + cur.tiles.length + "区画・価格を検索中… ヒットした本から下に出ます。");
+}
+// 写真の上端・下端にかかる区画だけ読み直す（端で切れた本を読み落としていたとき用。読み済みの本は重複しない）
+document.addEventListener("click", e => {
+  const bt = e.target.closest(".redoEdge"); if (!bt || !cur || !cur.cv) return;
+  const p = cur, edge = p.tiles.filter(t => t.y <= 0 || t.y + t.h >= p.h - 1);
+  p.edgeRedo = true; p.t1 = null;
+  for (const t of edge){ if (t.done){ t.done = false; p.read--; } t._try = 0; readQ.push(() => readTile(p, t)); }
+  halted = false; saveSoon(); renderAll(); pump();
+});
+// 棚ごとのページ：選んだ棚（未選択なら撮影中の棚）だけのヒット
+function shelfList(){ return [...new Set(photos.map(p => p.shelf).concat(shelfNo))].sort((a, b) => a - b); }
+function curViewShelf(){ const ss = shelfList(); return ss.includes(viewShelf) ? viewShelf : shelfNo; } // 選んでいなければ撮影中の棚
+// 撮影する棚を切り替えたら、一覧・写真のタブもその棚に切り替える
+function followShootingShelf(){
+  viewShelf = null; if (filter === "hitall") { filter = "shelf"; paintFilters(); }
+  photos.forEach(p => p.books.forEach(b => delete b.pinned)); list_reset();
+  const ps = photos.filter(p => p.shelf === shelfNo); cur = ps.length ? ps[ps.length - 1] : null; selected = null;
+}
+function gotoShelf(n){
+  if (n == null || n === curViewShelf()) return;
+  viewShelf = n; photos.forEach(p => p.books.forEach(b => delete b.pinned)); list_reset();
+  const ps = photos.filter(p => p.shelf === n); if (!cur || cur.shelf !== n){ cur = ps.length ? ps[0] : null; selected = null; }
+  renderAllInner();
+  const pg = $("#pager"); window.scrollTo(0, pg.getBoundingClientRect().top + window.scrollY - 4);
+}
+function list_reset(){ const l = $("#list"); l._order = null; l._key = null; }
+function paintPager(){
+  const pg = $("#pager"), on = filter === "shelf";
+  pg.hidden = !on; if (!on) return;
+  const ss = shelfList(), v = curViewShelf(), i = ss.indexOf(v);
+  const key = ss.join(",") + "|" + v + "|" + ss.map(n => hitsOfShelf(n)).join(",") + "|" + ss.map(n => photos.some(p => p.shelf === n && !p.t1) ? 1 : 0).join("");
+  if (pg._key === key) return; pg._key = key;
+  pg.innerHTML = '<button class="pg" id="pgPrev">◀</button><div class="pgs"></div><button class="pg" id="pgNext">▶</button>';
+  const box = pg.querySelector(".pgs");
+  for (const n of ss){
+    const b = document.createElement("button"); b.className = "ps" + (n === v ? " on" : "");
+    const busy = photos.some(p => p.shelf === n && !p.t1);
+    b.innerHTML = "棚" + n + "<small>" + (busy ? '<span class="spinner"></span>' : "") + "ヒット" + hitsOfShelf(n) + "</small>";
+    b.onclick = () => gotoShelf(n); box.append(b);
+    if (n === v) setTimeout(() => b.scrollIntoView({inline: "center", block: "nearest"}), 0);
+  }
+  $("#pgPrev").disabled = i <= 0; $("#pgNext").disabled = i >= ss.length - 1;
+  $("#pgPrev").onclick = () => gotoShelf(ss[i - 1]); $("#pgNext").onclick = () => gotoShelf(ss[i + 1]);
+}
+function hitsOfShelf(n){ return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => b.status === "done" && isHit(b)).length, 0); }
+function visible(){
+  if (filter === "shelf"){ const v = curViewShelf(); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned); }
+  if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned);
+  if (filter === "later") return photos.flatMap(p => (positions(p), p.books)).filter(b => store[b.asin] === "later");
+  if (filter === "bought") return photos.flatMap(p => (positions(p), p.books)).filter(b => store[b.asin] === "bought");
+  if (!cur) return [];
+  if (filter === "hit") return cur.books.filter(b => (b.status === "done" && isHit(b)) || b.pinned);
+  return cur.books;
+}
+function paintList(){
+  const list = $("#list");
+  const prof = b => profitOf(b, sellPrice(b)) ?? -1e9;
+  // 触ってから20秒は並び順を変えない（ボタンを押した後に別の本がずれてくるのを防ぐ）。新しく増えた本は同じ棚の最後に付ける
+  const key = filter + ":" + (filter === "shelf" ? "s" + curViewShelf() : cur ? cur.id : "");
+  const frozen = list._key === key && Date.now() - anchorAt < 20000 && list._order;
+  const prevIdx = frozen ? new Map(list._order.map((id, i) => [id, i])) : null;
+  const pi = b => prevIdx && prevIdx.has(b.id) ? prevIdx.get(b.id) : 1e9;
+  const books = visible().slice().sort((a,b) => (a.photo.shelf-b.photo.shelf) || (pi(a)-pi(b)) || (prof(b)-prof(a)) || (a.photo.no-b.photo.no));
+  list._key = key; list._order = books.map(b => b.id);
+  const busy = filter === "shelf" ? photos.some(p => p.shelf === curViewShelf() && !p.t1) : photos.some(p => !p.t1);
+  if (!books.length){ list.innerHTML = '<div class="empty">' + (busy ? "読み取り・検索中…" : filter === "shelf" ? (photos.some(p => p.shelf === curViewShelf()) ? "棚" + curViewShelf() + "にはヒットがありません。" : "棚" + curViewShelf() + "はまだ写真がありません。📷 撮影してください。") : "該当する本はありません。") + "</div>"; list._heads = {}; return; }
+  // 棚ごとの見出し（全部の棚・後で買う・仕入れたの一覧のとき）
+  const grouped = filter === "hitall" || filter === "later" || filter === "bought";
+  // 一覧を空にせず、必要な所だけ入れ替える（空にすると画面の高さが一瞬縮んで、見ている位置がずれるため）
+  const want = []; let lastShelf = null;
+  list._heads = list._heads || {};
+  for (const b of books){
+    if (grouped && b.photo.shelf !== lastShelf){
+      lastShelf = b.photo.shelf;
+      const n = books.filter(x => x.photo.shelf === lastShelf).length;
+      const h = list._heads[lastShelf] || (list._heads[lastShelf] = Object.assign(document.createElement("div"), {className: "shelfhead"}));
+      const t = "棚" + lastShelf + "（" + n + "冊）"; if (h.textContent !== t) h.textContent = t;
+      want.push(h);
+    }
+    if (!b.el) b.el = makeCard(b); updateCard(b); want.push(b.el);
+  }
+  if (grouped && busy){ list._wait = list._wait || Object.assign(document.createElement("div"), {className: "empty", innerHTML: '<span class="spinner"></span>まだ読み取り・検索中の写真があります'}); want.push(list._wait); }
+  [...list.children].forEach(c => { if (!want.includes(c)) c.remove(); });
+  want.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null); });
+}
+function makeCard(b){
+  const el = document.createElement("div"); el.className = "card";
+  el.innerHTML = '<div class="row1"><div class="thumbs"></div><div class="body"></div></div>';
+  const th = el.querySelector(".thumbs"), cv = document.createElement("canvas");
+  if (b.box && b.photo.cv){ const pad=4, x=Math.max(0,b.box.x1-pad), y=Math.max(0,b.box.y1-pad), w=Math.min(b.photo.w-x,b.box.x2-b.box.x1+pad*2), h=Math.min(b.photo.h-y,b.box.y2-b.box.y1+pad*2), sc=Math.min(1,130/h,46/w)*2;
+    cv.width=Math.max(1,Math.round(w*sc)); cv.height=Math.max(1,Math.round(h*sc)); cv.getContext("2d").drawImage(b.photo.cv,x,y,w,h,0,0,cv.width,cv.height); cv.style.width=cv.width/2+"px"; cv.style.height=cv.height/2+"px"; }
+  const loc = document.createElement("button"); loc.textContent = "棚の位置"; loc.onclick = () => openLocator(b);
+  cv.onclick = () => openLocator(b);
+  th.append(cv, loc); el._thumbs = th; el._body = el.querySelector(".body");
+  return el;
+}
+function updateCard(b){
+  const el = b.el, hit = b.status === "done" && isHit(b);
+  if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // 入力中は書き換えない
+  el.classList.toggle("hit", hit); el.classList.toggle("sel", b === selected);
+  if (b.image && !el._img){ const im = document.createElement("img"); im.src = b.image; im.onclick = () => openLocator(b); el._thumbs.prepend(im); el._img = im; }
+  const where = b.row && b.row < 99 ? photoLabel(b.photo) + "・上から" + b.row + "段目・左から" + b.idx + "冊目" : photoLabel(b.photo);
+  // 「要確認」は本当に怪しいものだけ：AmazonのタイトルとAIが読んだタイトルが合わない／候補が複数で選んでいない
+  const conf = b.status === "notfound" ? "見つからず" : b.status === "error" ? "検索失敗"
+    : (b.status === "done" && b.error) ? "価格取得待ち"
+    : b.status !== "done" ? "検索中" : b.verified ? "照合済み"
+    : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
+  const confCls = {"読取OK": "bh2", "照合済み": "bh2", "要確認": "bm", "見つからず": "bl", "検索失敗": "bl", "検索中": "bh2", "価格取得待ち": "bm"}[conf];
+  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (noSeller(b) ? "ヒット・中古出品者なし" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
+  el._html = null;
+  if (b.status === "looking"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div><div class="note"><span class="spinner"></span>' + (b.splitting ? "1冊ずつに分けて読み直しています…" : "Amazonで検索中…") + '</div>'; return; }
+  if (b.status === "pricing"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.title || b.t) + '</div><div class="note"><span class="spinner"></span>価格を調べています…</div>'; return; }
+  const mergedHtml = maybeMerged(b) ? '<div class="merged">2冊以上をまとめて1冊として読んだかもしれません。<button class="split">1冊ずつに分けて読み直す（約1円）</button></div>' : "";
+  const bindSplit = () => { const sp = el._body.querySelector(".split"); if (sp) sp.onclick = () => splitReread(b); };
+  if (b.status !== "done"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" +
+      '<input class="q" value="' + esc([b.t,b.v].filter(Boolean).join(" ")) + '"><div class="btns"><button class="re">再検索</button></div>';
+    bindSplit();
+    el._body.querySelector(".re").onclick = () => { b.t = el._body.querySelector(".q").value; b.v = ""; b.a = ""; b._manual = true; b.status = "looking"; b.photo.pendingLook++; b.photo.t1 = null; lookQ.push(() => lookup(b.photo, [b])); renderAll(); pump(); };
+    return; }
+  const myPrice = b.sell != null ? b.sell : sellPrice(b); // 出品価格を入れていればそれで計算
+  const pNo = profitOf(b, myPrice);
+  const pc = v => v == null ? "" : (v >= 0 ? " plus" : " minus");
+  const cu = b.offersUsed || {};
+  const condTxt = [["可","acceptable"],["良い","good"],["非常に良い","very_good"],["ほぼ新品","mint"]].map(([n,k]) => n + " " + (cu[k] ? yen(cu[k].min) + "(" + cu[k].count + ")" : "—")).join("　");
+  const showCands = b.cands && b.cands.length > 1 && (!b.chosen || b.showCands);
+  const candHtml = showCands
+    ? '<div class="cands"><div class="candq">' + (b.chosen ? "候補" : "似た本が複数あります。どれですか？") + '</div>' +
+      b.cands.map((c, i) => '<button class="cand' + (c.asin === b.asin ? " on" : "") + '" data-i="' + i + '">' +
+        (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small></span></button>").join("") + "</div>"
+    : (b.cands && b.cands.length > 1 ? '<button class="candagain">ほかの候補を見る（' + (b.cands.length - 1) + "）</button>" : "");
+  if (b.updating) html += '<div class="note"><span class="spinner"></span>この本の価格を確認しています…</div>';
+  const shortHtml = shortRead(b) ? '<div class="merged">背表紙から読めたのは「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」だけです。別の本に当たっている可能性があります。下の候補か、バーコードで確かめてください。</div>' : "";
+  html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + shortHtml + mergedHtml + candHtml +
+    (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
+    '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
+    '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : S.excludeAcceptable ? "良い以上の最安で計算" : "中古の最安で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
+    '<div class="box"><span>新品</span><b>' + yen(b.priceNew) + '</b></div><div class="box"><span>中古（可以外の最安）</span><b>' + yen(b.priceUsedNoAcc) + "</b></div></div>" +
+    '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + "</div>" +
+    '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
+    '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + (S.excludeAcceptable ? "良い以上" : "中古") + "の最安") + "</span></div>" +
+    (hit ? '<img class="graph" loading="lazy" alt="Keepaグラフ" src="' + keepaGraph(b.asin) + '">' : "") +
+    '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
+    '<button class="later' + (store[b.asin] === "later" ? " on" : "") + '">後で買う</button><button class="bought' + (store[b.asin] === "bought" ? " on" : "") + '">仕入れた</button></div>';
+  if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
+  el._html = html;
+  el._body.innerHTML = html;
+  const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
+  const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
+  bindSplit();
+  el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
+  const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
+  const ci = el._body.querySelector(".cost .ci");
+  ci.onfocus = () => ci.select();
+  ci.onchange = () => { b.cost = ci.value === "" ? 0 : Number(ci.value); b.pinned = true; saveSoon(); renderAll(); };
+  const si = el._body.querySelector(".cost .si");
+  si.onfocus = () => si.select();
+  si.onchange = () => { const v = Number(si.value); if (si.value === "" || !(v > 0)) delete b.sell; else b.sell = Math.round(v); b.pinned = true; saveSoon(); updateCard(b); renderAll(); };
+  const scl = el._body.querySelector(".sclear"); if (scl) scl.onclick = () => { delete b.sell; saveSoon(); updateCard(b); renderAll(); };
+  el._body.querySelector(".later").onclick = () => { store[b.asin] = store[b.asin] === "later" ? undefined : "later"; saveStore(); renderAll(); };
+  el._body.querySelector(".bought").onclick = () => { store[b.asin] = store[b.asin] === "bought" ? undefined : "bought"; saveStore(); renderAll(); };
+}
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curViewShelf()) viewShelf = b.photo.shelf; renderAll();
+  if (to === "card" && b.el) jumpToCard(b.el);
+  if (to === "viewer") $("#viewer").scrollIntoView({behavior:"smooth", block:"start"}); }
+/* 写真でタップした本は、一覧をスクロールせずに、その本のカードを下から出して見せる（必ずその本が出る） */
+let sheetBook = null, sheetSig = "";
+const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.length, b.error, store[b.asin]]);
+function paintSheet(force){
+  if (!sheetBook) return;
+  const body = $("#bsBody");
+  if (!force && (sheetSig === bookSig(sheetBook) || body.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) return;
+  const b = sheetBook, keep = b.el;
+  b.el = makeCard(b); updateCard(b); const card = b.el; b.el = keep; // 一覧のカードとは別に、同じ中身のカードを作る
+  sheetSig = bookSig(b); body.innerHTML = ""; body.append(card);
+}
+function openBookSheet(b){
+  selected = b; sheetBook = b; paintViewer(); paintSheet(true);
+  $("#bookSheet").classList.add("on"); $("#bookSheet .bsin").scrollTop = 0;
+}
+function closeBookSheet(){ sheetBook = null; $("#bookSheet").classList.remove("on"); $("#bsBody").innerHTML = ""; }
+$("#bsClose").onclick = closeBookSheet;
+$("#bookSheet").onclick = e => { if (e.target.id === "bookSheet") closeBookSheet(); };
+$("#bsList").onclick = () => { const b = sheetBook; closeBookSheet(); if (b){ filter = "all"; paintFilters(); select(b, "card"); } };
+/* カードへぴったり移動する。移動後に画像が読み込まれて上の高さが変わっても、位置を合わせ直す */
+let jumpWatch = null;
+function jumpToCard(el){
+  anchorCard = el; anchorAt = Date.now();
+  // 指で拡大している（ピンチズーム中の）ときは、実際に見えている範囲（visualViewport）を基準に真ん中へ合わせる
+  const place = () => {
+    const vv = window.visualViewport, vTop = vv ? vv.offsetTop : 0, vH = vv ? vv.height : window.innerHeight;
+    const r = el.getBoundingClientRect();
+    const want = Math.max(vv && vv.scale > 1.05 ? 8 : 70, (vH - r.height) / 2);
+    window.scrollBy(0, (r.top - vTop) - want);
+    return el.getBoundingClientRect().top;
+  };
+  let top = place();
+  // 一覧の作り直しや画像の読み込みで位置がずれても、少し後にもう一度合わせる
+  [250, 900].forEach(ms => setTimeout(() => { if (anchorCard === el && el.isConnected && jumpWatch) top = place(); }, ms));
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  if (jumpWatch) jumpWatch.disconnect();
+  if (window.ResizeObserver){
+    jumpWatch = new ResizeObserver(() => { if (!el.isConnected) return; const d = el.getBoundingClientRect().top - top; if (Math.abs(d) > 1) window.scrollBy(0, d); });
+    jumpWatch.observe($("#list"));
+    setTimeout(() => { if (jumpWatch){ jumpWatch.disconnect(); jumpWatch = null; } }, 2500);
+    // 指で画面を動かしたら合わせ直しをやめる
+    const stop = () => { if (jumpWatch){ jumpWatch.disconnect(); jumpWatch = null; } window.removeEventListener("touchstart", stop); };
+    window.addEventListener("touchstart", stop, {passive: true});
+  }
+}
+
+/* ---------- バーコードで確認（KDC200などのスキャナーはキーボードとして入力される） ---------- */
+let scanTarget = null;
+const scanIn = $("#scanIn");
+function isbn13to10(c){
+  if (!/^978\d{10}$/.test(c)) return null;
+  const b = c.slice(3, 12); let s = 0;
+  for (let i = 0; i < 9; i++) s += (10 - i) * Number(b[i]);
+  const d = (11 - s % 11) % 11; return b + (d === 10 ? "X" : String(d));
+}
+function startScan(b){ scanTarget = b; }
+function clearTarget(){ scanTarget = null; }
+function updateBar(){ $("#scanbar").hidden = !$("#scanRes").innerHTML && $("#scanManual").hidden; }
+function openManual(){ $("#scanManual").hidden = false; updateBar(); scanIn.value = ""; scanIn.focus(); }
+$("#scanManClose").onclick = () => { $("#scanManual").hidden = true; updateBar(); };
+$("#locScan").onclick = () => { if (scanTarget) startLive(); };
+$("#scanCam").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  showScan("", '<span class="spinner"></span>バーコードを読んでいます…');
+  let img; try { img = await loadImage(f); } catch { return showScan("ng", "<b>写真を開けませんでした</b>"); }
+  const sc = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth*sc); cv.height = Math.round(img.naturalHeight*sc);
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  scanCanvas(cv);
+};
+// 写真（または今のカメラ画面）からバーコードを読む：まずスマホで、だめならAIに数字を読んでもらう
+async function scanCanvas(cv){
+  let code = null; try { code = decodeEAN13FromCanvas(cv); } catch (err) {}
+  if (!code){
+    // スマホで読めなかったら、AIに数字を読んでもらう
+    showScan("", '<span class="spinner"></span>バーコードの数字を読んでいます…');
+    try { code = await call("readBarcodeImage", cv.toDataURL("image/jpeg", 0.85).split(",")[1]); } catch (err) {}
+  }
+  if (!code) return showScan("ng", '<span class="big">読み取れませんでした</span><div>バーコードを画面の真ん中に大きく、ピントを合わせてもう一度撮ってください。</div>');
+  onScan(code);
+}
+
+/* ---------- 写すだけで読む（カメラの映像からバーコードを探し続ける。撮影ボタンは不要） ---------- */
+let liveStream = null, liveTimer = null, liveBusy = false;
+function startLive(){
+  let broken = false; try { broken = localStorage.getItem("bbs_live_ng") === "1"; } catch (e) {}
+  if (broken || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("#scanCam").click(); return; } // この端末では使えない → 写真で
+  $("#live").classList.add("on"); $("#liveMsg").textContent = "カメラを準備しています…";
+  const v0 = $("#liveV"); v0.muted = true; v0.setAttribute("playsinline", ""); v0.setAttribute("muted", "");
+  // 6秒たっても映像が来なければ、この画面ではカメラが使えないとみなす（真っ暗のまま待たせない）
+  clearTimeout(liveWatch);
+  liveWatch = setTimeout(() => { if ($("#live").classList.contains("on") && !($("#liveV").videoWidth > 0)) liveFail("映像が来ませんでした"); }, 6000);
+  navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}})
+    .then(st => {
+      liveStream = st; const v = $("#liveV"); v.srcObject = st; v.play().catch(() => {});
+      $("#liveMsg").textContent = "バーコードを白い枠の中に、赤い線に合わせて写してください";
+      liveTimer = setInterval(liveTick, 180);
+    })
+    .catch(err => liveFail(err && err.name));
+}
+let liveWatch = null;
+function liveFail(why){
+  clearTimeout(liveWatch);
+  try { localStorage.setItem("bbs_live_ng", "1"); } catch (e) {}
+  clearInterval(liveTimer); liveTimer = null;
+  if (liveStream){ liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
+  $("#liveMsg").innerHTML = "この画面ではカメラを直接使えませんでした（" + (why || "不明") + "）。<br>下の「📷 写真で撮る」で照合してください。<br>（次からは最初から写真になります）";
+}
+function stopLive(){
+  clearTimeout(liveWatch); clearInterval(liveTimer); liveTimer = null; liveBusy = false;
+  if (liveStream){ liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
+  $("#liveV").srcObject = null; $("#live").classList.remove("on");
+
+}
+// 枠の部分だけを切り出して、スマホの中でバーコードを探す（通信もお金もかからない）
+function liveFrame(full){
+  const v = $("#liveV"), w = v.videoWidth, h = v.videoHeight; if (!w || !h) return null;
+  // 画面に表示されている範囲（object-fit:cover）に合わせて、枠の位置を映像の座標に直す
+  const box = v.getBoundingClientRect(), s = Math.max(box.width / w, box.height / h);
+  const vw = box.width / s, vh = box.height / s, ox = (w - vw) / 2, oy = (h - vh) / 2;
+  const gx = ox + vw * 0.06, gw = vw * 0.88, gh = full ? vh * 0.5 : vh * 0.22, gy = oy + vh / 2 - gh / 2;
+  const sc = Math.min(1, 1280 / gw), cv = document.createElement("canvas");
+  cv.width = Math.round(gw * sc); cv.height = Math.round(gh * sc);
+  cv.getContext("2d").drawImage(v, gx, gy, gw, gh, 0, 0, cv.width, cv.height);
+  return cv;
+}
+function liveTick(){
+  if (liveBusy || !liveStream) return; liveBusy = true;
+  try {
+    const cv = liveFrame(false); const code = cv ? decodeEAN13FromCanvas(cv) : null;
+    if (code){ if (navigator.vibrate) navigator.vibrate(60); stopLive(); onScan(code); return; }
+  } catch (e) {}
+  liveBusy = false;
+}
+$("#liveClose").onclick = stopLive;
+$("#livePhoto").onclick = () => { stopLive(); $("#scanCam").click(); };
+$("#liveShot").onclick = () => {
+  const cv = liveFrame(true);
+  if (!cv){ stopLive(); $("#scanCam").click(); return; } // 映像が無ければ写真で
+  stopLive();
+  showScan("", '<span class="spinner"></span>バーコードを読んでいます…'); scanCanvas(cv); // ブックオフの番号などはAIで読む
+};
+scanIn.addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const code = scanIn.value.replace(/[^0-9Xx]/g, "").toUpperCase(); scanIn.value = ""; scanIn.blur(); $("#scanManual").hidden = true;
+  if (code) onScan(code);
+});
+/* EAN-13（ISBN）を写真から読む。見つからなければ null */
+function decodeEAN13FromCanvas(cv){
+  const L = ["3211","2221","2122","1411","1132","1231","1114","1312","1213","3112"].map(s => s.split("").map(Number));
+  const G = L.map(p => p.slice().reverse());
+  const PAR = ["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLG","LGLGGL","LGLGLG","LGGLGL"];
+  const best = (w, sets) => {
+    const s = w[0]+w[1]+w[2]+w[3], n = w.map(x => x*7/s);
+    let bi = -1, bk = "", bd = 1e9;
+    for (const [k, set] of sets) set.forEach((p, i) => { const d = (n[0]-p[0])**2+(n[1]-p[1])**2+(n[2]-p[2])**2+(n[3]-p[3])**2; if (d < bd){ bd = d; bi = i; bk = k; } });
+    return bd < 1.2 ? {d: bi, k: bk, err: bd} : null;
+  };
+  const tryRuns = runs => { // runs: [{dark, w}] starting anywhere
+    for (let i = 0; i + 59 <= runs.length; i++){
+      if (!runs[i].dark) continue;
+      const seg = runs.slice(i, i + 59), ws = seg.map(r => r.w), tot = ws.reduce((a,b)=>a+b,0), m = tot/95;
+      if (Math.abs(ws[0]-m) > m*0.8 || Math.abs(ws[1]-m) > m*0.8 || Math.abs(ws[2]-m) > m*0.8) continue;
+      // 左側の静かな余白
+      if (i > 0 && runs[i-1].w < m*2) continue;
+      let par = "", digits = [], ok = true, k = 3;
+      for (let d = 0; d < 6 && ok; d++, k += 4){ const r = best(ws.slice(k, k+4), [["L", L], ["G", G]]); if (!r) ok = false; else { digits.push(r.d); par += r.k; } }
+      if (!ok) continue;
+      const near = (a, b) => a.every(w => Math.abs(w - m) < m * 0.75);
+      if (!near(ws.slice(k, k+5))) continue;
+      k += 5; // 中央ガード
+      for (let d = 0; d < 6 && ok; d++, k += 4){ const r = best(ws.slice(k, k+4), [["R", L]]); if (!r) ok = false; else digits.push(r.d); }
+      if (!ok) continue;
+      if (!near(ws.slice(56, 59))) continue; // 右端のガード
+      const first = PAR.indexOf(par); if (first < 0) continue;
+      const all = [first].concat(digits);
+      let sum = 0; for (let j = 0; j < 12; j++) sum += all[j] * (j % 2 ? 3 : 1);
+      if ((10 - sum % 10) % 10 !== all[12]) continue;
+      return all.join("");
+    }
+    return null;
+  };
+  const scanLine = (get, len) => {
+    const raw = new Float32Array(len); for (let x = 0; x < len; x++) raw[x] = get(x);
+    const v = new Float32Array(len); for (let x = 0; x < len; x++) v[x] = (raw[Math.max(0,x-1)] + raw[x]*2 + raw[Math.min(len-1,x+1)]) / 4;
+    // 近くの一番明るい所と暗い所の中間で白黒に分ける
+    const win = Math.max(10, Math.round(len/40));
+    const runs = []; let cur = null;
+    for (let x = 0; x < len; x++){
+      let lo = 255, hi = 0;
+      for (let j = Math.max(0, x-win); j < Math.min(len, x+win); j++){ if (v[j] < lo) lo = v[j]; if (v[j] > hi) hi = v[j]; }
+      const dark = hi - lo < 30 ? (cur ? cur.dark : false) : v[x] < (lo + hi) / 2;
+      if (cur && cur.dark === dark) cur.w++; else { cur = {dark, w: 1}; runs.push(cur); }
+    }
+    return tryRuns(runs) || tryRuns(runs.slice().reverse());
+  };
+  const W = cv.width, H = cv.height, px = cv.getContext("2d").getImageData(0, 0, W, H).data;
+  const lum1 = (x, y) => { const i = (y*W + x)*4; return px[i]*0.299 + px[i+1]*0.587 + px[i+2]*0.114; };
+  // 線と直角方向に数ピクセル平均してノイズを減らす
+  const lumH = (x, y) => { let s = 0, n = 0; for (let d = -2; d <= 2; d++){ const yy = y + d; if (yy >= 0 && yy < H){ s += lum1(x, yy); n++; } } return s / n; };
+  const lumV = (x, y) => { let s = 0, n = 0; for (let d = -2; d <= 2; d++){ const xx = x + d; if (xx >= 0 && xx < W){ s += lum1(xx, y); n++; } } return s / n; };
+  const found = {};
+  const note = c => { if (c){ found[c] = (found[c]||0) + 1; } };
+  for (let t = 0.1; t <= 0.9; t += 0.02){ const y = Math.round(H*t); note(scanLine(x => lumH(x, y), W)); }
+  for (let t = 0.1; t <= 0.9; t += 0.02){ const x = Math.round(W*t); note(scanLine(y => lumV(x, y), H)); }
+  const codes = Object.keys(found).sort((a, b) => found[b] - found[a]);
+  // 2本以上の線で同じ数字が読めたものだけ信用する
+  const sure = codes.filter(c => found[c] >= 2);
+  return sure.find(c => /^97[89]/.test(c)) || null; // 本のISBNだけ（192…の段や他のバーコードは使わない）
+}
+
+function locText(b){ positions(b.photo); return photoLabel(b.photo) + (b.row && b.row < 99 ? "・上から" + b.row + "段目・左から" + b.idx + "冊目" : ""); }
+function showScan(cls, html){ const r = $("#scanRes"); r.className = cls; r.innerHTML = '<button class="sx">✕</button>' + html; r.querySelector(".sx").onclick = () => { r.innerHTML = ""; r.className = ""; clearTarget(); updateBar(); }; updateBar(); }
+function markVerified(b, extra){
+  b.verified = true; b.chosen = true; b.showCands = false; b.pinned = true; renderAll();
+  showScan("ok", '<span class="big">✓ 一致しています</span><b>' + esc(b.title || b.t) + "</b><div>" + esc(locText(b)) + "</div>" + (extra || "") +
+    '<div class="sbtns"><button class="go">カードを見る</button></div>');
+  $("#scanRes .go").onclick = () => { $("#locator").classList.remove("open"); select(b, "card"); };
+}
+async function onScan(code){
+  let i10 = null, pre = null;
+  if (/^00\d{8}$/.test(code)){
+    // ブックオフの値札の番号 → 先に本を特定する
+    showScan("", '<span class="spinner"></span>ブックオフの番号から本を調べています… ' + esc(code));
+    try { pre = await call("lookupCode", code); } catch (e) { pre = null; }
+    if (!pre || !pre.found) return showScan("ng", '<span class="big">本が分かりませんでした</span><div>ブックオフの番号 ' + esc(code) + " から本を特定できませんでした。本のISBNのバーコードを撮ってください。</div>");
+    i10 = pre.asin;
+  } else i10 = /^\d{9}[\dX]$/.test(code) ? code : isbn13to10(code);
+  const same = b => i10 && b.asin === i10;
+  const inCands = b => i10 && (b.cands || []).find(x => x.asin === i10);
+  const t = scanTarget;
+  if (t){
+    // 照合する本（画像を押して棚の位置を開いた本／「バーコードで確認」を押した本）と比べる
+    if (same(t)) return markVerified(t);
+    const c = inCands(t);
+    if (c){ chooseCand(t, c); return markVerified(t, '<div class="note">候補の中の別の版でした。スキャンした本に切り替えて計算し直します。</div>'); }
+  } else {
+    // 照合する本を選んでいないときは、ヒットした本の中から探す
+    const hits = photos.flatMap(p => p.books).filter(b => b.status === "done" && isHit(b));
+    const m = hits.find(same);
+    if (m) return markVerified(m);
+  }
+  // 一致しない → スキャンした本が何だったかを表示
+  showScan("ng", '<span class="big">✕ 違う本です</span>' + (t ? '<div class="note">表示中の本：' + esc(t.title || t.t) + "</div>" : '<div class="note">ヒットした本の中にありません</div>') +
+    '<div><span class="spinner"></span>手に取った本を調べています…</div>');
+  let r = pre;
+  if (!r){ try { r = await call("lookupCode", code); } catch (e) { r = null; } }
+  const head = '<span class="big">✕ 違う本です</span>' + (t ? '<div class="note">表示中の本：' + esc(t.title || t.t) + "</div>" : '<div class="note">ヒットした本の中にありません</div>');
+  if (!r || !r.found) return showScan("ng", head + "<div>手に取った本：Amazonで見つかりませんでした（" + esc(code) + "）</div>");
+  r.cost = S.cost;
+  const pr = profitOf(r, sellPrice(r));
+  showScan("ng", head +
+    '<div class="srow">' + (r.image ? '<img src="' + esc(r.image) + '">' : "") + "<div><div class=\"note\">手に取った本</div><b>" + esc(r.title) + "</b><div>" + (r.rank ? r.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") +
+    "・中古（可以外）" + yen(r.priceUsedNoAcc) + "・利益 " + yen(pr) + "</div></div></div>" +
+    '<div class="sbtns">' + (t ? '<button class="main rep">表示中の本をこの本に置き換える</button>' : "") + '<a href="' + keepaPage(r.asin) + '">Keepa</a></div>');
+  if (t) $("#scanRes .rep").onclick = () => {
+    ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","cands"].forEach(k => delete t[k]);
+    const keep = {id: t.id, photo: t.photo, el: t.el, box: t.box, t: t.t, a: t.a, pub: t.pub, v: t.v, conf: t.conf, cost: t.cost};
+    delete t.sell; // 別の本に置き換えたら、入れた出品価格は消す
+    Object.assign(t, r, keep, {status: "done", chosen: true});
+    if (t.el && t.el._img){ t.el._img.remove(); t.el._img = null; }
+    markVerified(t, '<div class="note">スキャンした本に置き換えて、計算し直しました。</div>');
+  };
+}
+
+/* ---------- 本の場所を大きく表示 ---------- */
+function openLocator(b){
+  startScan(b);
+  if (!b.photo.cv){ showInfo("棚の写真を読み込んでいます。少し待ってからもう一度押してください。"); return; }
+  const p = b.photo; positions(p);
+  $("#locTitle").textContent = b.title || b.t;
+  $("#locWhere").textContent = b.row && b.row < 99
+    ? "棚" + p.shelf + " の " + p.no + "枚目　上から" + b.row + "段目・左から" + b.idx + "冊目"
+    : "棚" + p.shelf + " の " + p.no + "枚目（位置は読み取れませんでした）";
+  const zc = $("#locZoom"), fc = $("#locFull");
+  // 全体：写真に印
+  const fs = Math.min(1, 1200 / p.w);
+  fc.width = Math.round(p.w*fs); fc.height = Math.round(p.h*fs);
+  const fx = fc.getContext("2d"); fx.drawImage(p.cv, 0, 0, fc.width, fc.height);
+  if (b.box){
+    fx.fillStyle = "rgba(0,0,0,.35)"; fx.fillRect(0, 0, fc.width, fc.height);
+    const bx = b.box.x1*fs, by = b.box.y1*fs, bw = (b.box.x2-b.box.x1)*fs, bh = (b.box.y2-b.box.y1)*fs;
+    fx.drawImage(p.cv, b.box.x1, b.box.y1, b.box.x2-b.box.x1, b.box.y2-b.box.y1, bx, by, bw, bh);
+    fx.lineWidth = Math.max(3, fc.width/200); fx.strokeStyle = "#ff3b30"; fx.strokeRect(bx, by, bw, bh);
+  }
+  // 拡大：本の周り（左右に数冊分、上下は段の高さくらい）
+  if (b.box){
+    const w0 = b.box.x2-b.box.x1, h0 = b.box.y2-b.box.y1;
+    const cw = Math.max(w0*7, p.w*0.25), ch = Math.max(h0*1.5, cw*0.75);
+    const cx = Math.max(0, Math.min(p.w-cw, (b.box.x1+b.box.x2)/2 - cw/2)), cy = Math.max(0, Math.min(p.h-ch, (b.box.y1+b.box.y2)/2 - ch/2));
+    const sw = Math.min(cw, p.w-cx), sh = Math.min(ch, p.h-cy), zs = 1000 / sw;
+    zc.width = Math.round(sw*zs); zc.height = Math.round(sh*zs); zc.style.display = "block";
+    const zx = zc.getContext("2d"); zx.drawImage(p.cv, cx, cy, sw, sh, 0, 0, zc.width, zc.height);
+    zx.lineWidth = 6; zx.strokeStyle = "#ff3b30";
+    zx.strokeRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
+  } else zc.style.display = "none";
+  $("#locZoomLabel").style.display = zc.style.display;
+  $("#locator").classList.add("open");
+  $("#locator .locsheet").scrollTop = 0;
+}
+$("#locClose").onclick = () => $("#locator").classList.remove("open");
+$("#locator").onclick = e => { if (e.target.id === "locator") $("#locator").classList.remove("open"); };
+
+document.querySelectorAll("#filters .chip").forEach(ch => ch.onclick = () => { filter = ch.dataset.f; photos.forEach(p => p.books.forEach(b => delete b.pinned)); paintFilters(); paintList(); });
+/* 一覧を左右にスワイプして棚のページを切り替える（1本指のときだけ） */
+(() => {
+  let sx = 0, sy = 0, ok = false;
+  const L = $("#list");
+  L.addEventListener("touchstart", e => { ok = e.touches.length === 1 && filter === "shelf"; if (ok){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, {passive: true});
+  L.addEventListener("touchmove", e => { if (e.touches.length !== 1) ok = false; }, {passive: true});
+  L.addEventListener("touchend", e => {
+    if (!ok) return; ok = false;
+    if (e.target.closest("input,button,a,canvas,img")) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+    const ss = shelfList(), i = ss.indexOf(curViewShelf());
+    if (dx < 0 && i < ss.length - 1) gotoShelf(ss[i + 1]); else if (dx > 0 && i > 0) gotoShelf(ss[i - 1]);
+  }, {passive: true});
+})();
+function paintFilters(){ document.querySelectorAll("#filters .chip").forEach(ch => ch.classList.toggle("on", ch.dataset.f === filter)); }
+function showBanner(t){ const b = $("#banner"); b.textContent = t; b.style.display = "block"; b.style.background = ""; b.style.color = ""; }
+const CHARGE_URL = "https://platform.claude.com/settings/billing";
+function creditBanner(msg, bg, fg, retryBtn){ // チャージ画面へのボタン付きの帯
+  showBanner(msg); const b = $("#banner"); b.style.background = bg; b.style.color = fg;
+  const a = document.createElement("a"); a.className = "chargeBtn"; a.href = CHARGE_URL; a.target = "_blank"; a.rel = "noopener";
+  a.textContent = "💳 チャージ画面を開く"; b.appendChild(document.createElement("br")); b.appendChild(a);
+  if (retryBtn){ const r = document.createElement("a"); r.className = "chargeBtn"; r.href = "#"; r.style.marginLeft = "8px";
+    r.textContent = "▶ 今すぐ続きを読む"; r.onclick = e => { e.preventDefault(); probeCredit(); }; b.appendChild(r); }
+}
+/* クレジット切れの後、1分ごと＋この画面に戻ってきた時に1区画だけ試し読みして、通れば自動で再開（失敗した呼び出しは無料） */
+function probeCredit(){ if (!noCredit || probing || !readQ.length) return; noCredit = false; probing = true; pump(); }
+function startCreditWatch(){ if (!creditTimer) creditTimer = setInterval(probeCredit, 60000); }
+function stopCreditWatch(){ clearInterval(creditTimer); creditTimer = null; }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) probeCredit(); });
+function hideBanner(){ $("#banner").style.display = "none"; }
+setInterval(() => { if (cur && !cur.t1) paintViewer(); }, 1000);
+</script>
+</body>
+</html>
