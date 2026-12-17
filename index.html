@@ -1444,7 +1444,8 @@ function decodeEAN13FromCanvas(cv){
       const dark = hi - lo < 30 ? (cur ? cur.dark : false) : v[x] < (lo + hi) / 2;
       if (cur && cur.dark === dark) cur.w++; else { cur = {dark, w: 1}; runs.push(cur); }
     }
-    return tryRuns(runs) || tryRuns(runs.slice().reverse());
+    const rr = runs.slice().reverse();
+    return tryRuns(runs) || tryRuns(rr) || decodeStoreRuns(runs) || decodeStoreRuns(rr);
   };
   const W = cv.width, H = cv.height, px = cv.getContext("2d").getImageData(0, 0, W, H).data;
   const lum1 = (x, y) => { const i = (y*W + x)*4; return px[i]*0.299 + px[i+1]*0.587 + px[i+2]*0.114; };
@@ -1458,7 +1459,73 @@ function decodeEAN13FromCanvas(cv){
   const codes = Object.keys(found).sort((a, b) => found[b] - found[a]);
   // 2本以上の線で同じ数字が読めたものだけ信用する
   const sure = codes.filter(c => found[c] >= 2);
-  return sure.find(c => /^97[89]/.test(c)) || null; // 本のISBNだけ（192…の段や他のバーコードは使わない）
+  return sure.find(c => /^97[89]/.test(c)) || sure.find(c => /^00\d{8}$/.test(c)) || null; // 本のISBN、またはブックオフの値札の番号（192…の段や他のバーコードは使わない）
+}
+/* ブックオフの値札のバーコード（00から始まる10桁）を読む。CODE128・ITF・NW-7 のどれでも読めるようにする */
+const C128 = ["212222","222122","222221","121223","121322","131222","122213","122312","132212","221213","221312","231212","112232","122132","122231","113222","123122","123221","223211","221132","221231","213212","223112","312131","311222","321122","321221","312212","322112","322211","212123","212321","232121","111323","131123","131321","112313","132113","132311","211313","231113","231311","112133","112331","132131","113123","113321","133121","313121","211331","231131","213113","213311","213131","311123","311321","331121","312113","312311","332111","314111","221411","431111","111224","111422","121124","121421","141122","141221","112214","112412","122114","122411","142112","142211","241211","221114","413111","241112","134111","111242","121142","121241","114212","124112","124211","411212","421112","421211","212141","214121","412121","111143","111341","131141","114113","114311","411113","411311","113141","114131","311141","411131","211412","211214","211232"].map(x => x.split("").map(Number));
+const ITF = ["00110","10001","01001","11000","00101","10100","01100","00011","10010","01010"];
+const NW7 = {"0000011":"0","0000110":"1","0001001":"2","1100000":"3","0010010":"4","1000010":"5","0100001":"6","0100100":"7","0110000":"8","1001000":"9","0001100":"-","0011000":"$","1000101":":","1010001":"/","1010100":".","0010101":"+","0011010":"A","0101001":"B","0001011":"C","0001110":"D"};
+function decodeStoreRuns(runs){
+  const ok = c => c && /^00\d{8}$/.test(c) ? c : null;
+  for (let i = 1; i < runs.length - 20; i++){
+    if (!runs[i].dark) continue;
+    const quiet = runs[i-1].w;
+    const r = ok(code128At(runs, i, quiet)) || ok(itfAt(runs, i, quiet)) || ok(nw7At(runs, i, quiet));
+    if (r) return r;
+  }
+  return null;
+}
+function code128At(runs, i, quiet){
+  const ws = k => runs.slice(k, k + 6).map(r => r.w);
+  const match = w => { if (w.length < 6) return -1; const s = w.reduce((a,b)=>a+b,0), n = w.map(x => x*11/s); let bi = -1, bd = 1e9;
+    C128.forEach((p, j) => { const d = p.reduce((a, v, q) => a + (v - n[q])**2, 0); if (d < bd){ bd = d; bi = j; } }); return bd < 1.5 ? bi : -1; };
+  const st = match(ws(i)); if (st < 103) return null;
+  const unit = ws(i).reduce((a,b)=>a+b,0) / 11; if (quiet < unit * 5) return null;
+  const vals = [st]; let k = i + 6;
+  for (let n = 0; n < 40; n++){
+    const w7 = runs.slice(k, k + 7).map(r => r.w); if (w7.length < 7) return null;
+    const s7 = w7.reduce((a,b)=>a+b,0);
+    if (Math.abs(s7 / 13 - unit) < unit * 0.35){ const n7 = w7.map(x => x*13/s7), stop = [2,3,3,1,1,1,2];
+      if (stop.reduce((a, v, q) => a + (v - n7[q])**2, 0) < 1.5) break; }
+    const v = match(ws(k)); if (v < 0) return null; vals.push(v); k += 6;
+  }
+  if (vals.length < 3) return null;
+  const chk = vals.pop(); let sum = vals[0]; for (let j = 1; j < vals.length; j++) sum += vals[j] * j;
+  if (sum % 103 !== chk) return null;
+  let set = vals[0] === 105 ? "C" : vals[0] === 104 ? "B" : "A", out = "";
+  for (let j = 1; j < vals.length; j++){ const v = vals[j];
+    if (v === 99){ set = "C"; continue; } if (v === 100){ set = "B"; continue; } if (v === 101){ set = "A"; continue; } if (v > 101) continue;
+    out += set === "C" ? String(v).padStart(2, "0") : String.fromCharCode(v + 32); }
+  return out;
+}
+function itfAt(runs, i, quiet){
+  const s4 = runs.slice(i, i + 4).map(r => r.w); if (s4.length < 4) return null;
+  const nw = s4.reduce((a,b)=>a+b,0) / 4; if (s4.some(w => w > nw * 1.6) || quiet < nw * 6) return null;
+  let k = i + 4, out = "";
+  for (let n = 0; n < 10; n++){
+    // 終わり（太いバー・細いスペース・細いバー）
+    const e = runs.slice(k, k + 3).map(r => r.w);
+    if (out.length >= 2 && e.length === 3 && e[0] > nw * 1.8 && e[1] < nw * 1.6 && e[2] < nw * 1.6 && (runs[k+3] ? runs[k+3].w > nw * 5 : true)) return out;
+    const g = runs.slice(k, k + 10).map(r => r.w); if (g.length < 10) return null;
+    const th = (Math.min(...g) + Math.max(...g)) / 2; if (Math.max(...g) < Math.min(...g) * 1.8) return null;
+    const bits = g.map(w => w > th ? "1" : "0"), a = bits.filter((_, q) => q % 2 === 0).join(""), b = bits.filter((_, q) => q % 2 === 1).join("");
+    const da = ITF.indexOf(a), db = ITF.indexOf(b); if (da < 0 || db < 0) return null;
+    out += da + "" + db; k += 10;
+  }
+  return null;
+}
+function nw7At(runs, i, quiet){
+  let k = i, out = "";
+  for (let n = 0; n < 20; n++){
+    const g = runs.slice(k, k + 7).map(r => r.w); if (g.length < 7) return null;
+    const th = (Math.min(...g) + Math.max(...g)) / 2; if (Math.max(...g) < Math.min(...g) * 1.8) return null;
+    const ch = NW7[g.map(w => w > th ? "1" : "0").join("")]; if (!ch) return null;
+    if (n === 0){ if (!/[A-D]/.test(ch) || quiet < Math.min(...g) * 5) return null; }
+    else if (/[A-D]/.test(ch)) return out.replace(/[^0-9]/g, "");
+    else out += ch;
+    k += 8; // 7本＋文字の間のすき間
+  }
+  return null;
 }
 
 function locText(b){ positions(b.photo); return photoLabel(b.photo) + (b.row && b.row < 99 ? "・上から" + b.row + "段目・左から" + b.idx + "冊目" : ""); }
