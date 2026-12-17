@@ -786,7 +786,7 @@ async function chooseCand(b, c){
     try {
       const res = await call("lookupAsins", [{id: b.id, asin: c.asin, title: c.title, image: c.image, rank: c.rank}]);
       const r = res[0]; ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error"].forEach(k => delete b[k]);
-      Object.assign(b, r); b.status = "done";
+      Object.assign(b, r); b.status = "done"; remember(b);
     } catch (e) { showBanner(String(e.message || e)); }
     b.updating = false; renderAll();
   });
@@ -1532,7 +1532,10 @@ function nw7At(runs, i, quiet){
 
 function locText(b){ positions(b.photo); return photoLabel(b.photo) + (b.row && b.row < 99 ? "・上から" + b.row + "段目・左から" + b.idx + "冊目" : ""); }
 function showScan(cls, html){ const r = $("#scanRes"); r.className = cls; r.innerHTML = '<button class="sx">✕</button>' + html; r.querySelector(".sx").onclick = () => { r.innerHTML = ""; r.className = ""; clearTarget(); updateBar(); }; updateBar(); }
+/* 正しい本だと分かった（選び直した・バーコードで照合した）→ その背表紙の読みの答えとして覚えてもらう */
+function remember(b){ if (b && b.asin && b.t) call("rememberChoice", [{t: b.t, a: b.a || "", v: b.v || "", asin: b.asin, title: b.title || "", image: b.image || ""}]).catch(() => {}); }
 function markVerified(b, extra){
+  remember(b);
   b.verified = true; b.chosen = true; b.showCands = false; b.pinned = true; renderAll();
   showScan("ok", '<span class="big">✓ 一致しています</span><b>' + esc(b.title || b.t) + "</b><div>" + esc(locText(b)) + "</div>" + (extra || "") +
     '<div class="sbtns"><button class="go">カードを見る</button></div>');
