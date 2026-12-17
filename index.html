@@ -582,7 +582,7 @@ const restored = (async () => {
       p.books.forEach(b => { delete b._inPrice; });
       p.books.forEach(b => { (b.cands || []).forEach(c => delete c._q); });
       p.books.forEach(b => { // 「ほぼ新品」の内訳が取れていなかった本を1回だけ取り直す（2026-12-17）
-        if (b.status === "done" && b.asin && !b._rsF2 && b.fees != null && b.feeBase != null && sellPrice(b) != null && Math.abs(b.feeBase - sellPrice(b)) > 1){ b._rsF2 = true; b.status = "pricing"; } // 売る値段で手数料を取り直す
+        if (b.status === "done" && b.asin && b._rsF2 && !b._rsF3 && b.fees != null && b.feeBase != null && Math.abs(b.feeBase - (b.priceUsedNoAcc || b.priceUsed || b.priceNew || 0)) > 1){ b._rsF3 = true; b.status = "pricing"; } // 元の計算に戻す（1回だけ取り直す）
         if (b.status === "done" && b.asin && !b._rsF && b.fees == null && b.priceNew != null && b.priceUsed == null){ b._rsF = true; b.status = "pricing"; } // 新品だけの本は手数料を取り直す
         if (b.status === "done" && b.asin && !b._rsLN && b.priceUsed != null && b.offersUsed && !Object.keys(b.offersUsed).some(k => b.offersUsed[k])){ b._rsLN = true; b.status = "pricing"; } });
       const priceNg = p.books.filter(b => b.asin && (b.status === "pricing" || (b.status === "done" && b.error)));
@@ -999,7 +999,7 @@ function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook ==
 
 /* ---------- profit ---------- */
 // 手数料の概算は、本の実際の手数料に近い数字にする
-function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 140 + 330; return b.fees + 0.154 * (price - (b.feeBase || price)); }
+function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 140 + 330; return b.fees + 0.15 * (price - (b.feeBase || price)); }
 function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - INBOUND; }
 const INBOUND = 40; // FBA納品の送料など（1冊あたり）。設定欄はなくし、いつも40円で計算する（2026-12-17）
 function usedPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
