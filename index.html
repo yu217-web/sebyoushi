@@ -125,7 +125,7 @@
   #reloadNo{border:1px solid var(--line);background:var(--card);color:var(--ink)} #reloadYes{background:var(--green);color:#fff;border:0}
   #locator{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:20;padding:10px 10px 90px}
   #locator.open{display:flex}
-  .locsheet{background:var(--card);width:100%;max-width:640px;max-height:94vh;overflow:auto;border-radius:16px;padding:12px}
+  .locsheet{background:var(--card);width:100%;max-width:640px;max-height:94vh;max-height:calc(100dvh - 100px);overflow:auto;border-radius:16px;padding:12px}
   .lochead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
   .lochead b{font-size:15px;line-height:1.35} .lochead button{border:0;background:var(--bg);border-radius:99px;width:36px;height:36px;font-size:16px;flex:none}
   .locwhere{font-size:18px;font-weight:700;color:var(--sel);margin:6px 0 8px}
@@ -1454,20 +1454,24 @@ function openLocator(b){
   $("#locator").classList.add("open");
   const sh = $("#locator .locsheet"); sh.scrollTop = 0;
   // 開いた時に棚全体が1画面に収まる大きさにする（下に「拡大」の見出しが少しのぞく程度）
-  fitLocFull();
+  fitLocFullSoon();
 }
 function fitLocFull(){
   const fc = $("#locFull"), sh = $("#locator .locsheet");
-  if (!fc.width || !fc.height) return;
-  const vh = (window.visualViewport ? visualViewport.height : window.innerHeight);
-  const sheetMax = Math.min(vh * 0.94, vh - 100);
-  const top = fc.getBoundingClientRect().top - sh.getBoundingClientRect().top;
-  const avail = Math.max(160, sheetMax - top - 40);
+  if (!fc.width || !fc.height || !$("#locator").classList.contains("open")) return;
+  const vv = window.visualViewport;
+  const visBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const sr = sh.getBoundingClientRect();
+  // 実際に見えている範囲の下端（シートの下端と画面の下端の小さい方）
+  const bottom = Math.min(sr.bottom, visBottom - 90) - 34;
+  const top = fc.getBoundingClientRect().top;
+  const avail = Math.max(140, bottom - top);
   const fullW = sh.clientWidth - 24;
   const w = Math.min(fullW, avail * fc.width / fc.height);
   fc.style.width = Math.floor(w) + "px"; fc.style.margin = "0 auto";
 }
-window.addEventListener("resize", () => { if ($("#locator").classList.contains("open")) fitLocFull(); });
+function fitLocFullSoon(){ fitLocFull(); requestAnimationFrame(fitLocFull); setTimeout(fitLocFull, 150); setTimeout(fitLocFull, 500); }
+window.addEventListener("resize", () => fitLocFull()); if (window.visualViewport) visualViewport.addEventListener("resize", () => fitLocFull());
 $("#locClose").onclick = () => $("#locator").classList.remove("open");
 $("#locator").onclick = e => { if (e.target.id === "locator") $("#locator").classList.remove("open"); };
 
