@@ -495,8 +495,10 @@ async function loadRestoredPhotos(){
     }
     if (!blob) return;
     let img; try { img = await loadImage(blob); } catch { return; }
-    const cv = document.createElement("canvas"); cv.width = p.w; cv.height = p.h; cv.getContext("2d").drawImage(img, 0, 0, p.w, p.h);
+    const k = p.tiles.every(t => t.done) ? SHRINK : 1; // 読み終わった写真は最初から半分の大きさで持つ
+    const cv = document.createElement("canvas"); cv.width = Math.round(p.w*k); cv.height = Math.round(p.h*k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
     p.url = img.src; p.cv = cv;
+    if (k < 1) cv.toBlob(bl => { if (!bl) return; const old = p.url; p.url = URL.createObjectURL(bl); renderAll(); setTimeout(() => URL.revokeObjectURL(old), 3000); }, "image/jpeg", 0.9);
     p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
     for (const t of p.tiles) if (!t.done) readQ.push(() => readTile(p, t)); // 途中だった読み取りを続ける
     if (!p.backedUp) uploadPhoto(p);
@@ -557,6 +559,18 @@ $("#clearYes").onclick = async () => {
 /* ---------- capture ---------- */
 $("#cam").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
 $("#pick").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
+/* 写真の一部を描く（座標は元の写真の大きさで指定。読み取り後に縮めた写真にも対応） */
+function drawPart(ctx, p, x, y, w, h, dx, dy, dw, dh){ const k = p.cv.width / p.w; ctx.drawImage(p.cv, x*k, y*k, w*k, h*k, dx, dy, dw, dh); }
+/* 読み取りが終わった写真は半分の大きさにして、スマホのメモリを空ける（多くの棚を撮っても落ちないように） */
+const SHRINK = 0.5;
+function shrinkPhoto(p){
+  if (!p.cv || p.cv.width < p.w * 0.9 || !p.tiles.every(t => t.done)) return;
+  const c = document.createElement("canvas"); c.width = Math.round(p.w * SHRINK); c.height = Math.round(p.h * SHRINK);
+  c.getContext("2d").drawImage(p.cv, 0, 0, c.width, c.height);
+  p.cv.width = 1; p.cv.height = 1; // 大きい方をすぐ手放す
+  p.cv = c;
+  c.toBlob(bl => { if (!bl) return; const old = p.url; p.url = URL.createObjectURL(bl); renderAll(); if (old && old.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(old), 3000); }, "image/jpeg", 0.9);
+}
 const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
 
 async function addPhoto(file){
@@ -637,7 +651,7 @@ async function readTile(p, t){
   const c = document.createElement("canvas");
   const sc = Math.min(1, 1568 / Math.max(t.w, t.h));
   c.width = Math.round(t.w*sc); c.height = Math.round(t.h*sc);
-  c.getContext("2d").drawImage(p.cv, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
+  drawPart(c.getContext("2d"), p, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
   const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
   let found = [];
   try { found = await call("readTile", b64, S.model, {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1}); }
@@ -663,6 +677,7 @@ async function readTile(p, t){
   const fresh = [];
   for (const o of (found || [])) { const b = addBook(p, t, o); if (b) fresh.push(b); }
   t.done = true; p.read++; if (p.read >= p.tiles.length && !p.tReadEnd) p.tReadEnd = Date.now(); // かかった時間の記録
+  if (p.tiles.every(x => x.done)) shrinkPhoto(p);
   if (fresh.length){ p.pendingLook++; lookQ.push(() => lookup(p, fresh)); }
   checkDone(p); renderAll(); pump();
 }
@@ -817,7 +832,7 @@ async function splitReread(b){
   const pad = 6, x = Math.max(0, bx.x1 - pad), y = Math.max(0, bx.y1 - pad), w = Math.min(p.w - x, bx.x2 - bx.x1 + pad*2), h = Math.min(p.h - y, bx.y2 - bx.y1 + pad*2);
   b.status = "looking"; b.splitting = true; b.pinned = true; renderAll();
   const c = document.createElement("canvas"), sc = Math.min(1568 / Math.max(w, h), 3);
-  c.width = Math.round(w*sc); c.height = Math.round(h*sc); c.getContext("2d").drawImage(p.cv, x, y, w, h, 0, 0, c.width, c.height);
+  c.width = Math.round(w*sc); c.height = Math.round(h*sc); drawPart(c.getContext("2d"), p, x, y, w, h, 0, 0, c.width, c.height);
   let found = [];
   try { found = await call("readTile", c.toDataURL("image/jpeg", 0.9).split(",")[1], "accurate"); } catch (e) {}
   if (!found || found.length < 2){ // 分けられなかった → 元のまま
@@ -1068,7 +1083,7 @@ function makeCard(b){
   el.innerHTML = '<div class="row1"><div class="thumbs"></div><div class="body"></div></div>';
   const th = el.querySelector(".thumbs"), cv = document.createElement("canvas");
   if (b.box && b.photo.cv){ const pad=4, x=Math.max(0,b.box.x1-pad), y=Math.max(0,b.box.y1-pad), w=Math.min(b.photo.w-x,b.box.x2-b.box.x1+pad*2), h=Math.min(b.photo.h-y,b.box.y2-b.box.y1+pad*2), sc=Math.min(1,130/h,46/w)*2;
-    cv.width=Math.max(1,Math.round(w*sc)); cv.height=Math.max(1,Math.round(h*sc)); cv.getContext("2d").drawImage(b.photo.cv,x,y,w,h,0,0,cv.width,cv.height); cv.style.width=cv.width/2+"px"; cv.style.height=cv.height/2+"px"; }
+    cv.width=Math.max(1,Math.round(w*sc)); cv.height=Math.max(1,Math.round(h*sc)); drawPart(cv.getContext("2d"), b.photo, x,y,w,h,0,0,cv.width,cv.height); cv.style.width=cv.width/2+"px"; cv.style.height=cv.height/2+"px"; }
   const loc = document.createElement("button"); loc.textContent = "棚の位置"; loc.onclick = () => openLocator(b);
   cv.onclick = () => openLocator(b);
   th.append(cv, loc); el._thumbs = th; el._body = el.querySelector(".body");
@@ -1445,7 +1460,7 @@ function openLocator(b){
     const cx = Math.max(0, Math.min(p.w-cw, (b.box.x1+b.box.x2)/2 - cw/2)), cy = Math.max(0, Math.min(p.h-ch, (b.box.y1+b.box.y2)/2 - ch/2));
     const sw = Math.min(cw, p.w-cx), sh = Math.min(ch, p.h-cy), zs = 1000 / sw;
     zc.width = Math.round(sw*zs); zc.height = Math.round(sh*zs); zc.style.display = "block";
-    const zx = zc.getContext("2d"); zx.drawImage(p.cv, cx, cy, sw, sh, 0, 0, zc.width, zc.height);
+    const zx = zc.getContext("2d"); drawPart(zx, p, cx, cy, sw, sh, 0, 0, zc.width, zc.height);
     zx.fillStyle = "rgba(255,30,20,.5)"; zx.fillRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
     zx.lineWidth = 6; zx.strokeStyle = "#ff3b30";
     zx.strokeRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
