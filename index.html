@@ -160,6 +160,7 @@
   .box.newlow{background:#fff3e0;border:2px solid #f57c00} .box.newlow span{color:#e65100;font-weight:700} .box.newlow b{color:#e65100}
   .cand .cpr{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-top:2px} .cand .cpr.good{color:#1b8a3a;font-weight:700}
   .buyToday{background:#eef7f0;border:1px solid #b9dcc3;border-radius:12px;padding:10px 12px;margin-bottom:12px} .bsT{font-weight:700;font-size:14px;margin-bottom:6px} .bsRow{display:flex;gap:8px} .bsRow>div{flex:1} .bsRow span{display:block;font-size:11px;color:var(--muted)} .bsRow b{font-size:18px} .bsRow b.plus{color:#1b8a3a} .bsRow b.minus{color:#c62828}
+  #settings .sheet{position:relative} .xbtn{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:#fff;color:#555;font-size:15px;line-height:1;padding:0;z-index:2} #settings .buyToday{margin-right:30px}
 </style>
 </head>
 <body>
@@ -225,6 +226,7 @@
   <div class="lvbtns"><button id="liveShot">読めない時：今の画面で読む</button><button id="livePhoto">📷 写真で撮る</button><button id="liveClose">✕ やめる</button></div></div>
 <div id="bookSheet"><div class="bsin"><div class="bshead"><button id="bsList">一覧のこの本へ</button><button id="bsClose">✕ 閉じる</button></div><div id="bsBody"></div></div></div>
 <div id="settings"><div class="sheet">
+  <button id="xSettings" class="xbtn" aria-label="閉じる">✕</button>
   <div id="buyToday" class="buyToday"></div>
   <h2 style="font-size:17px;margin:0">設定</h2>
   <div class="field"><label>ヒットにする利益（円以上）</label><input id="fProfit" type="number" inputmode="numeric"></div>
@@ -363,6 +365,7 @@ const str = v => v, bool = v => v === "true";
 function paintSettings(){ ["#accSeg","#noSellerSeg","#modelSeg","#gridSeg"].forEach(id => $(id)._paint()); }
 bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#gridSeg","grid",str);
 $("#openSettings").onclick = () => { paintBuyStats(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; $("#fInbound").value=S.inbound; paintSettings(); $("#settings").classList.add("open"); };
+$("#xSettings").onclick = () => $("#closeSettings").click();
 $("#closeSettings").onclick = async () => {
   S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0; S.inbound=+$("#fInbound").value||0;
   syncCosts(); $("#settings").classList.remove("open"); renderAll(); saveSoon();
