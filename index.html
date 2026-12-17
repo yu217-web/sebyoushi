@@ -404,7 +404,7 @@ function snapshot(){
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
 }
-let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false;
+let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false, remoteOk = false;
 let savedLocal = null, savedDrive = null, driveErr = false;
 function saveSoon(){
   if (restoring) return; dirty = true;
@@ -422,6 +422,10 @@ async function saveDrive(){
   if (restoring) return;
   if (driveBusy){ driveTimer = setTimeout(saveDrive, 3000); return; }
   if (!dirty) return;
+  if (!remoteOk){ // 控えをまだ読めていない → 先に読めるか確かめる（読めないうちに上書きしない）
+    try { const j = await call("loadBackupState"); const r = j ? JSON.parse(j) : null; if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } remoteOk = true; }
+    catch (e) { driveTimer = setTimeout(saveDrive, 15000); return; }
+  }
   dirty = false; driveBusy = true;
   photos.forEach(p => { if (!p.backedUp) uploadPhoto(p); });
   try { await call("saveBackupState", JSON.stringify(snapshot())); savedDrive = new Date(); driveErr = false; }
@@ -448,8 +452,15 @@ const restored = (async () => {
     let local = null, remote = null;
     if (db){ try { local = await idb("state", "readonly", s => s.get("main")); } catch (e) {} }
     showInfo("前回のデータを確認しています…", true);
-    try { const j = await call("loadBackupState"); if (j) remote = JSON.parse(j); } catch (e) {}
-    st = (remote && (!local || (remote.savedAt||0) > (local.savedAt||0))) ? remote : local;
+    // ドライブの控えを読む（失敗したら数回やり直す。読めないままなら、空の状態で控えを上書きしないようにする）
+    for (let i = 0; i < 3; i++){
+      try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
+      catch (e) { await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+    }
+    const nP = x => (x && x.photos ? x.photos.length : 0);
+    if (nP(remote) === 0 && nP(local) > 0) st = local;          // 控えが空なら、端末に残っている方を使う
+    else if (nP(local) === 0 && nP(remote) > 0) st = remote;    // 端末が空なら、控えを使う（別のスマホで開いたとき）
+    else st = (remote && (!local || (remote.savedAt||0) > (local.savedAt||0))) ? remote : local;
     if (!st || !st.photos || !st.photos.length){ hideBanner(); st = null; return; }
     // 結果（本・価格）は保存したものをそのまま、すぐに出す。写真はあとから埋める
     for (const m of st.photos){
