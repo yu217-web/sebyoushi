@@ -353,7 +353,8 @@ document.getElementById("reloadBtn").addEventListener("click", () => {
 document.getElementById("reloadNo").addEventListener("click", () => document.getElementById("reloadAsk").classList.remove("on"));
 document.getElementById("reloadAsk").addEventListener("click", e => { if (e.target.id === "reloadAsk") e.currentTarget.classList.remove("on"); });
 document.getElementById("reloadYes").addEventListener("click", e => {
-  if (e.currentTarget.getAttribute("href") === "#") { e.preventDefault(); if (IN_GAS) location.reload(); else location.replace(location.pathname + "?v=" + Date.now()); }
+  if (!IN_GAS){ e.preventDefault(); location.replace(location.pathname + "?v=" + Date.now()); return; } // 毎回最新の画面を読み込む
+  if (e.currentTarget.getAttribute("href") === "#") { e.preventDefault(); location.reload(); }
 });
 
 /* ---------- 保存と復元（画面が消えてもデータを残す） ---------- */
