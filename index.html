@@ -1428,15 +1428,15 @@ function openLocator(b){
   let oy = 0, mark = null;
   shelfPs.forEach((x, i) => {
     const fs = W / x.w; fx.drawImage(x.cv, 0, oy, W, hs[i]);
-    fx.fillStyle = "rgba(0,0,0,.35)"; fx.fillRect(0, oy, W, hs[i]);
+    fx.fillStyle = "rgba(0,0,0,.62)"; fx.fillRect(0, oy, W, hs[i]);
     if (shelfPs.length > 1){ fx.font = "bold 46px sans-serif"; fx.fillStyle = "rgba(0,0,0,.6)"; fx.fillRect(8, oy + 8, 180, 62); fx.fillStyle = "#fff"; fx.fillText(photoLabel(x), 20, oy + 56); }
     if (x === p && b.box) mark = {fs, oy};
     oy += hs[i] + GAP;
   });
   if (mark){
     const {fs, oy: y0} = mark, bx = b.box.x1*fs, by = y0 + b.box.y1*fs, bw = (b.box.x2-b.box.x1)*fs, bh = (b.box.y2-b.box.y1)*fs;
-    fx.drawImage(p.cv, b.box.x1, b.box.y1, b.box.x2-b.box.x1, b.box.y2-b.box.y1, bx, by, bw, bh);
-    fx.lineWidth = 9; fx.strokeStyle = "#ff3b30"; fx.strokeRect(bx, by, bw, bh);
+    fx.fillStyle = "rgba(255,30,20,.85)"; fx.fillRect(bx, by, bw, bh);
+    fx.lineWidth = 9; fx.strokeStyle = "#ff1e14"; fx.strokeRect(bx, by, bw, bh);
   }
   // 拡大：本の周り（左右に数冊分、上下は段の高さくらい）
   if (b.box){
