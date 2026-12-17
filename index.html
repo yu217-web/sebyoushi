@@ -407,6 +407,8 @@ function syncCosts(){
 }
 /* 本の種類・ジャンルで決まる仕入れ値（2026-12-17 ユーザーの決めたルール）
  *  （文庫・新書の500円はやめた） 手芸・クラフト（編み物・刺繍・工芸・洋裁・和裁・パッチワーク・手芸）→ 600円 ／ 占い → 600円 ／ それ以外 → 設定の仕入れ値（800円） */
+let genreTimer = null, genreBusy = false;
+function fillGenresSoon(){ clearTimeout(genreTimer); genreTimer = setTimeout(async () => { if (genreBusy) return fillGenresSoon(); genreBusy = true; try { await fillGenres(); } finally { genreBusy = false; } }, 4000); }
 async function fillGenres(){
   const need = photos.flatMap(p => p.books).filter(b => b.asin && b.genre === undefined);
   const asins = [...new Set(need.map(b => b.asin))];
@@ -868,7 +870,7 @@ async function relookPrices(p, books){
 async function lookup(p, books){
   try {
     const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
-    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r);
+    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r); if (r.asin && r.genre === undefined) fillGenresSoon(); // 記憶から出した本でジャンルがないときは、あとでまとめて取る
       if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
     queuePrice(books.filter(b => b.status === "pricing"));
     books.forEach(b => { if (!b.costManual && b.asin) b.cost = autoCost(b); });
