@@ -388,7 +388,7 @@ function syncCosts(){
   }
 }
 /* 本の種類・ジャンルで決まる仕入れ値（2026-12-17 ユーザーの決めたルール）
- *  文庫・新書 → 500円 ／ 手芸・クラフト（編み物・刺繍・工芸・洋裁・和裁・パッチワーク・手芸）→ 600円 ／ 占い → 600円 ／ それ以外 → 設定の仕入れ値（800円） */
+ *  （文庫・新書の500円はやめた） 手芸・クラフト（編み物・刺繍・工芸・洋裁・和裁・パッチワーク・手芸）→ 600円 ／ 占い → 600円 ／ それ以外 → 設定の仕入れ値（800円） */
 async function fillGenres(){
   const need = photos.flatMap(p => p.books).filter(b => b.asin && b.genre === undefined);
   const asins = [...new Set(need.map(b => b.asin))];
@@ -401,7 +401,6 @@ async function fillGenres(){
 }
 function autoCost(b){
   const t = String(b.title || "");
-  if (/[（(][^）)]*(文庫|新書)/.test(t) || /(文庫|新書)\s*[)）]?\s*$/.test(t)) return 500;
   const g = (b.genre || []).join("|");
   if (/(^|>)手芸・クラフト(>|$|\|)/.test(g)) return 600;
   if (/(^|>)占い(>|$|\|)/.test(g)) return 600;
