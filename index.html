@@ -514,7 +514,7 @@ function paintCredit(sp){
       ? "残りの目安：<b>まだ残高が入っていません</b><br>"
       : "残りの目安：<b" + (left < 1 ? ' style="color:var(--bad)"' : "") + ">" + d(Math.max(0, left)) + "（" + y(Math.max(0, left)) + "）</b><br>")
     + "今日使った額：" + d(sp.today) + "（" + y(sp.today) + "）<br>"
-    + (sp.since ? new Date(sp.since).toLocaleDateString("ja-JP") + "から使った額：" + d(sp.usd) + "（" + y(sp.usd) + "）" : "");
+    + "今月使った額：" + d(sp.month || 0) + "（" + y(sp.month || 0) + "）";
 }
 function loadCredit(){ call("getSpend").then(paintCredit).catch(() => paintCredit(null)); }
 $("#openSettings").addEventListener("click", loadCredit);
