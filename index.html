@@ -876,7 +876,11 @@ function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook ==
 /* ---------- profit ---------- */
 function feesAt(b, price){ if (b.fees == null) return price * 0.15 + 80 + 300; return b.fees + 0.15 * (price - (b.feeBase || price)); }
 function profitOf(b, price){ if (price == null) return null; return price - feesAt(b, price) - (b.cost||0) - (S.inbound||0); }
-function sellPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
+function usedPrice(b){ return S.excludeAcceptable ? (b.priceUsedNoAcc ?? null) : (b.priceUsed ?? null); }
+/* 利益計算に使う価格：中古（良い以上）の最安。ただし新品の方が安ければ新品の最安 */
+function newIsCheapest(b){ const u = usedPrice(b); return b.priceNew != null && (u == null || b.priceNew < u); }
+function sellPrice(b){ return newIsCheapest(b) ? b.priceNew : usedPrice(b); }
+function sellBasisText(b){ return newIsCheapest(b) ? "新品の最安" : (S.excludeAcceptable ? "良い以上の最安" : "中古の最安"); }
 // 中古の出品者がいない（価格をきちんと調べた上で、中古の出品が0件）
 function noSeller(b){ return b.status === "done" && b.pv >= 3 && !b.error && b.priceUsed == null; }
 // 本は見つかったが、価格のデータが取れていない（Amazonが混み合っていた等）。見逃さないようにヒット一覧に出す
@@ -1139,11 +1143,11 @@ function updateCard(b){
   html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + shortHtml + mergedHtml + candHtml +
     (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
     '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
-    '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : S.excludeAcceptable ? "良い以上の最安で計算" : "中古の最安で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
+    '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : sellBasisText(b) + "で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
     '<div class="box"><span>新品</span><b>' + yen(b.priceNew) + '</b></div><div class="box"><span>中古（可以外の最安）</span><b>' + yen(b.priceUsedNoAcc) + "</b></div></div>" +
     '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + "</div>" +
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
-    '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + (S.excludeAcceptable ? "良い以上" : "中古") + "の最安") + "</span></div>" +
+    '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
     (hit ? '<img class="graph" loading="lazy" alt="Keepaグラフ" src="' + keepaGraph(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
     '<button class="later' + (store[b.asin] === "later" ? " on" : "") + '">後で買う</button><button class="bought' + (store[b.asin] === "bought" ? " on" : "") + '">仕入れた</button></div>';
