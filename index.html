@@ -193,7 +193,6 @@
     <button class="chip" data-f="hitall">全部の棚のヒット</button>
     <button class="chip" data-f="hit">この写真のヒット</button>
     <button class="chip" data-f="all">この写真すべて</button>
-    <button class="chip" data-f="later">後で買う（全写真）</button>
     <button class="chip" data-f="bought">仕入れた（全写真）</button>
   </div>
   <div id="pager" hidden></div>
@@ -332,7 +331,7 @@ const saveStore = () => { try { localStorage.setItem("bbs_marks", JSON.stringify
  * 以前の印（本ごと）は、まだ印を持っていないカードに1回だけ写す */
 function markOf(b){
   if (b.mark === undefined){ b.mark = (b.asin && store[b.asin]) || null; }
-  return b.mark;
+  return b.mark === "later" ? null : b.mark; // 「後で買う」はなくした（2026-12-17）
 }
 function setMark(b, v){ b.mark = v || null; b.pinned = true; saveSoon(); }
 /* 仕入れた記録（日付ごとの冊数・見込み利益を出すため）。{key: {at, asin, title, id, cost, price, profit}} */
@@ -1232,7 +1231,7 @@ function updateCard(b){
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
     (hit ? '<img class="graph" loading="lazy" alt="Keepaグラフ" src="' + keepaGraph(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
-    '<button class="later' + (markOf(b) === "later" ? " on" : "") + '">後で買う</button><button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
+    '<button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
   el._html = html;
   el._body.innerHTML = html;
@@ -1248,7 +1247,6 @@ function updateCard(b){
   si.onfocus = () => si.select();
   si.onchange = () => { const v = Number(si.value); if (si.value === "" || !(v > 0)) delete b.sell; else b.sell = Math.round(v); b.pinned = true; saveSoon(); updateCard(b); renderAll(); };
   const scl = el._body.querySelector(".sclear"); if (scl) scl.onclick = () => { delete b.sell; saveSoon(); updateCard(b); renderAll(); };
-  el._body.querySelector(".later").onclick = () => { const was = markOf(b); setMark(b, was === "later" ? null : "later"); if (was === "bought") markBought(b, false); renderAll(); };
   el._body.querySelector(".bought").onclick = () => { const on = markOf(b) !== "bought"; setMark(b, on ? "bought" : null); markBought(b, on); renderAll();
     if (on) showInfo("仕入れた：今日 " + buyStats(Date.now()).n + "冊・見込み利益 " + yen(buyStats(Date.now()).profit)); };
 }
