@@ -4,7 +4,6 @@
 <base target="_blank">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <title>背表紙サーチ</title>
 <style>
   :root{--bg:#f3f5f4;--card:#fff;--ink:#18201d;--muted:#66716c;--line:#dde3e0;--green:#1f6b52;--green-soft:#e3f1eb;
@@ -231,6 +230,8 @@
     <div class="note">「ヒットにする」で、ヒット商品と一緒に一覧に出します。ランキングの上限を決めている場合は、それより売れている商品だけヒットにします。</div></div>
   <div class="field" id="pairField" hidden><label>新しい画面（バーコードを写すだけで読める版）</label>
     <a class="chargeBtn" id="pairLink" href="#" target="_blank" rel="noopener">📱 新しい画面を開く</a>
+    <div class="note" style="margin-top:8px">つなぐためのコード（ホーム画面のアイコンから開いたときなどに、長押しでコピーして新しい画面に貼り付け）</div>
+    <textarea id="pairCode" readonly style="width:100%;height:64px;font-size:12px;border:1px solid var(--line);border-radius:8px;padding:6px"></textarea>
     <div class="note" id="pairNote2">このスマホで押すと、このスマホがつながった状態で新しい画面が開きます。開いたらホーム画面に追加しておくと便利です。リンクには鍵が入っているので、人に送らないでください。</div></div>
   <div class="field"><label>Claude APIのクレジット</label>
     <div id="creditInfo" class="credit">読み込み中…</div>
@@ -285,9 +286,17 @@ const call = (fn, ...args) => IN_GAS
 function showPair(ng){
   if (document.getElementById("pairNote")) return;
   const d = document.createElement("div"); d.id = "pairNote";
-  d.innerHTML = "<b>" + (ng ? "このスマホの鍵が使えなくなっています。" : "このスマホは、まだツールにつながっていません。") + "</b><br>今までのツール（Googleの画面）を開いて、⚙ 設定の「新しい画面を開く」を押してください。押すと、このスマホがつながった状態でこの画面が開きます。";
+  d.innerHTML = "<b>" + (ng ? "このスマホの鍵が使えなくなっています。" : "このスマホは、まだツールにつながっていません。") + "</b><br>今までのツール（Googleの画面）の ⚙ 設定で「📱 新しい画面を開く」を押すと、つながった状態でこの画面が開きます。<br>" +
+    "ホーム画面のアイコンから開いている場合などは、⚙ 設定の「つなぐためのコード」をコピーして、ここに貼り付けてください。" +
+    '<div style="display:flex;gap:6px;margin-top:8px"><input id="pairIn" placeholder="コードを貼り付け" style="flex:1;font-size:16px;padding:8px;border:1px solid #ccc;border-radius:8px"><button id="pairGo" style="padding:8px 12px;border-radius:8px;border:0;background:#1f6b52;color:#fff;font-weight:700">つなぐ</button></div>';
   d.style.cssText = "background:#fff3bf;border:1px solid #f59f00;border-radius:12px;padding:12px;margin:10px 0;font-size:14px;line-height:1.6";
   const m = document.querySelector("main"); (m || document.body).prepend(d);
+  d.querySelector("#pairGo").onclick = () => {
+    const v = d.querySelector("#pairIn").value.trim(), h = new URLSearchParams(v.slice(v.indexOf("#") + 1));
+    if (!h.get("k") || !h.get("api")) { alert("コードが正しくありません。設定の「つなぐためのコード」を全部コピーして貼り付けてください。"); return; }
+    try { localStorage.setItem("bbs_k", h.get("k")); localStorage.setItem("bbs_api", h.get("api")); } catch (e) {}
+    location.reload();
+  };
 }
 
 let S = {grid:"3x2", model:"quick", cost:110, inbound:50, profit:1000, rank:0, excludeAcceptable:true, noSellerHit:true};
@@ -513,7 +522,7 @@ $("#openSettings").addEventListener("click", loadCredit);
 if (IN_GAS) $("#openSettings").addEventListener("click", () => {
   call("getPairLink").then(u => {
     if (!u) return;
-    $("#pairField").hidden = false; $("#pairLink").href = u;
+    $("#pairField").hidden = false; $("#pairLink").href = u; $("#pairCode").value = u;
   }).catch(() => {});
 });
 $("#creditSave").onclick = () => {
