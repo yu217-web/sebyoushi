@@ -339,10 +339,18 @@ bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit
 $("#openSettings").onclick = () => { $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; $("#fInbound").value=S.inbound; paintSettings(); $("#settings").classList.add("open"); };
 $("#closeSettings").onclick = async () => {
   S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0; S.inbound=+$("#fInbound").value||0;
-  $("#settings").classList.remove("open"); renderAll();
+  syncCosts(); $("#settings").classList.remove("open"); renderAll(); saveSoon();
   try { S = await call("saveSettings", S); } catch(e) {}
 };
-call("getSettings").then(s => { S = Object.assign({noSellerHit:true}, s); paintSettings(); renderAll(); }).catch(() => {});
+/* 設定の仕入れ値を、カードで手入力していない本すべてに合わせる（設定を変えた時・ツールを開いた時） */
+function syncCosts(){
+  for (const p of photos) for (const b of p.books){
+    if (b.costManual == null) b.costManual = b.cost != null && b.cost !== 110 && b.cost !== S.cost; // 以前に手入力した値は残す
+    if (!b.costManual) b.cost = S.cost;
+  }
+}
+let settingsLoaded = false;
+call("getSettings").then(s => { S = Object.assign({noSellerHit:true}, s); settingsLoaded = true; syncCosts(); paintSettings(); renderAll(); }).catch(() => {});
 if (IN_GAS) call("getAppUrl").then(u => { if (u) document.getElementById("reloadYes").href = u; }).catch(() => {});
 else { const ry = document.getElementById("reloadYes"); ry.href = location.pathname; ry.removeAttribute("target"); if (!API.k) showPair(); }
 document.getElementById("reloadBtn").addEventListener("click", () => {
@@ -497,6 +505,7 @@ const restored = (async () => {
       if (!p.tiles.every(t => t.done) || p.pendingLook) p.t1 = null;
     }
     hideBanner();
+    if (settingsLoaded) syncCosts();
     showInfo("前回のデータを復元しました（写真" + photos.length + "枚・" + photos.reduce((n,p) => n + p.books.length, 0) + "冊）" + (resumed ? "。途中だった読み取り・検索を続けます。" : "。"));
   } catch (e) { /* 復元できなくても新しく使える */ }
   finally {
@@ -1197,7 +1206,7 @@ function updateCard(b){
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
   ci.onfocus = () => ci.select();
-  ci.onchange = () => { b.cost = ci.value === "" ? 0 : Number(ci.value); b.pinned = true; saveSoon(); renderAll(); };
+  ci.onchange = () => { b.cost = ci.value === "" ? 0 : Number(ci.value); b.costManual = true; b.pinned = true; saveSoon(); renderAll(); };
   const si = el._body.querySelector(".cost .si");
   si.onfocus = () => si.select();
   si.onchange = () => { const v = Number(si.value); if (si.value === "" || !(v > 0)) delete b.sell; else b.sell = Math.round(v); b.pinned = true; saveSoon(); updateCard(b); renderAll(); };
