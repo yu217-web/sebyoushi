@@ -1113,9 +1113,18 @@ function onlyAcc(b){ return S.excludeAcceptable && b.status === "done" && b.pv >
 function noData(b){ return b.status === "done" && !!b.asin && !noSeller(b) && (!!b.error || (b.priceUsed == null && b.priceUsedNoAcc == null && b.priceNew == null)); }
 /* 候補（上・下・続編・改訂版など）の中に利益商品があるか */
 function candProfit(b, c){ const x = Object.assign({}, c, {cost: b.costManual ? b.cost : autoCost(c)}); return c.pv == null ? null : profitOf(x, sellPrice(x)); }
+/* 候補の「新装版・改訂版・上下巻・続編」などの印が、背表紙に読めた文字にないときは、その候補ではヒットにしない（2026-12-18）
+ * 例：背表紙は「写仏独習書」（もとの版）なのに、候補の「新装版」が利益商品だったのでヒットになっていた */
+function variantMarks(s){
+  const t = String(s || "").normalize("NFKC"), out = new Set();
+  const re = /(新装版|新版|改訂新版|改訂版|改訂|増補改訂版|増補版|増補|完全版|決定版|普及版|愛蔵版|文庫版|上巻|中巻|下巻|続編|続)|第\s*([0-9一二三四五六七八九十]+)\s*版|[(（\[［]\s*([上中下])\s*[)）\]］]|(?:^|\s)([上中下])(?:\s|$)/g;
+  let m; while ((m = re.exec(t))){ const w = m[1] || (m[2] ? "第" + m[2] + "版" : "") || m[3] || m[4]; if (w) out.add(w.replace(/^(上|中|下)巻$/, "$1").replace(/^続編$/, "続").replace(/^改訂(新)?版$/, "改訂").replace(/^増補(改訂)?版$/, "増補")); }
+  return out;
+}
+function candFits(b, c){ const read = variantMarks((b.t || "") + " " + (b.v || "")); for (const w of variantMarks(c.title)) if (!read.has(w)) return false; return true; }
 function candHit(b){
   if (!b.variant || !b.cands || b.chosen) return null;
-  return b.cands.find(c => c.asin !== b.asin && c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
+  return b.cands.find(c => c.asin !== b.asin && c.pv != null && candFits(b, c) && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
 }
 function isHit(b){ return mainHit(b) || !!candHit(b); }
 function mainHit(b){
