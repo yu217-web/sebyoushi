@@ -1016,7 +1016,7 @@ function pumpPrice(){
       batchTimer = setTimeout(() => { batchTimer = null; pumpPrice(); }, due - Date.now());
     }
   }
-  if (!singleBusy && priceQ.length){
+  if (!singleBusy && priceQ.length && priceQ.length < 20){ // 1冊係は、まとめ係が20冊そろわないときだけ動く（1日の問い合わせ回数を節約）（2026-12-18）
     singleBusy = true;
     const t = takePrice(1); // 先に撮った写真の本から1冊ずつ
     runPrice(t, "single").finally(() => { singleBusy = false; pumpPrice(); });
