@@ -115,8 +115,8 @@
   #gview .gvin{background:#fff;border-radius:12px;padding:10px;width:100%;max-width:1000px}
   #gview .gvhead{display:flex;gap:8px;align-items:center;margin-bottom:8px} #gview .gvhead span{flex:1} #gview .gvhead .gtabs{margin:0}
   #gview #gvClose{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px}
-  #gview img{width:100%;aspect-ratio:1000/520;object-fit:contain;display:block;background:#fff} #gview .gvnote{font-size:12px;color:#666;margin-top:6px}
-  .graph{width:100%;aspect-ratio:5/2;object-fit:contain;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
+  #gview img{width:100%;aspect-ratio:25/13;object-fit:contain;display:block;background:#fff} #gview .gvnote{font-size:12px;color:#666;margin-top:6px}
+  .graph{width:100%;aspect-ratio:25/13;object-fit:contain;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
   .card.flash{animation:flash 1.6s ease-out} @keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--sel)}100%{box-shadow:none}}
   .btns{display:flex;gap:6px;margin-top:8px}
   .btns a,.btns button{flex:1;text-align:center;text-decoration:none;padding:10px 4px;border-radius:10px;font-weight:700;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -278,13 +278,17 @@ let gRange = 365; // いつも「1年」から見る（2026-12-18 ユーザー�
 const keepaGraph = (asin, big) => "https://graph.keepa.com/pricehistory.png?asin=" + asin + "&domain=co.jp&used=1&salesrank=1&range=" + gRange + (big ? "&width=1000&height=520" : "") + "&d=" + new Date().toISOString().slice(0, 10).replace(/-/g, ""); // 日付を付けて、古いグラフ（ランキングの線がないもの）がスマホに残らないようにする
 const gTabs = () => '<div class="gtabs">' + G_RANGES.map(([d, t]) => '<button data-d="' + d + '"' + (d === gRange ? ' class="on"' : "") + ">" + t + "</button>").join("") + "</div>";
 function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", String(d)); } catch (e) {}
-  document.querySelectorAll("img.graph[data-asin]").forEach(im => { im.src = keepaGraph(im.dataset.asin); });
+  document.querySelectorAll("img.graph[data-asin]").forEach(im => { im.src = cardGraphSrc(im.dataset.asin); });
   document.querySelectorAll(".gtabs button").forEach(x => x.classList.toggle("on", +x.dataset.d === d));
   const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex") loadBigGraph(gi.dataset.asin); }
 function bindGTabs(root){ root.querySelectorAll(".gtabs button").forEach(x => x.onclick = e => { e.stopPropagation(); setGRange(+x.dataset.d); }); }
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
 let kgSeq = 0; const kgMem = new Map(); // 一度取ったグラフはスマホの中に覚えておき、もう一度開いたときはすぐ出す
-function fetchBig(asin, pre){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); return r; })); return kgMem.get(k); }
+const kgData = new Map(); // 取れたランキングの線つきグラフ（asin|期間 → 画像）
+function fetchBig(asin, pre){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
+/* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
+function cardGraphSrc(asin){ return kgData.get(asin + "|" + gRange) || keepaGraph(asin); }
+function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); }
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
 async function prePump(){
@@ -1337,7 +1341,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body);
-  const gim = el._body.querySelector("img.graph"); if (gim){ gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin), {passive: true}); if (preObs) preObs.observe(gim); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ if (kgData.has(b.asin + "|" + gRange)) gim.src = kgData.get(b.asin + "|" + gRange); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin), {passive: true}); if (preObs) preObs.observe(gim); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
