@@ -368,9 +368,20 @@ let S = {grid:"3x2", model:"quick", cost:800, inbound:40, profit:700, rank:30000
 try { const ls = JSON.parse(localStorage.getItem("bbs_settings") || "null"); if (ls) S = Object.assign(S, ls); } catch (e) {}
 const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.stringify(S)); } catch (e) {} };
 const photos = []; let cur = null, filter = "shelf", viewShelf = null, selected = null, seq = 0, halted = false, noCredit = false, probing = false, creditTimer = null, shelfNo = 1;
-const photoLabel = p => "棚" + p.shelf + "-" + p.no;
+/* 棚の名前（自分で付けられる。付けていない棚は「棚1」など）（2026-12-18） */
+let shelfNames = (() => { try { return JSON.parse(localStorage.getItem("bbs_shelfnames") || "{}") || {}; } catch (e) { return {}; } })();
+const shelfName = n => (shelfNames[n] && String(shelfNames[n]).replace(/[<>&"'\\]/g, "").trim()) || ("棚" + n);
+function saveShelfNames(){ try { localStorage.setItem("bbs_shelfnames", JSON.stringify(shelfNames)); } catch (e) {} }
+function renameShelf(n){
+  const v = prompt("棚の名前を入れてください（空にすると「棚" + n + "」に戻ります）", shelfNames[n] || "");
+  if (v === null) return;
+  const t = v.replace(/[<>&"'\\]/g, "").trim().slice(0, 12); // 記号は使わない（画面がくずれないように）
+  if (t) shelfNames[n] = t; else delete shelfNames[n];
+  saveShelfNames(); paintShelfBar(); renderAll(); saveSoon();
+}
+const photoLabel = p => shelfName(p.shelf) + "-" + p.no;
 function paintShelfBar(){
-  $("#shelfNow").textContent = "棚" + shelfNo;
+  $("#shelfNow").textContent = shelfName(shelfNo) + " ✎";
   $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚";
   $("#prevShelf").disabled = shelfNo <= 1;
 }
@@ -534,7 +545,7 @@ async function uploadPhoto(p){
 }
 function snapshot(){
   return {
-    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog,
+    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames,
     photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null})),
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
@@ -608,7 +619,7 @@ const restored = (async () => {
       const p = photos.find(x => x.id === o.pid); if (!p) continue;
       const b = Object.assign({}, o); delete b.pid; delete b.recheck; b.photo = p; p.books.push(b);
     }
-    seq = st.seq || 0; shelfNo = st.shelfNo || 1;
+    seq = st.seq || 0; shelfNo = st.shelfNo || 1; if (st.shelfNames){ shelfNames = Object.assign({}, st.shelfNames, shelfNames); saveShelfNames(); }
     if (st.buyLog){ for (const k in st.buyLog) if (!buyLog[k]) buyLog[k] = st.buyLog[k]; saveBuyLog(); } // 別のスマホで付けた「仕入れた」も合わせる
     cur = photos.filter(p => p.shelf === shelfNo).pop() || photos.find(p => p.id === st.curId) || photos[photos.length-1] || null;
     let resumed = 0;
@@ -709,7 +720,7 @@ $("#clearAll").onclick = () => {
 $("#clearYes").onclick = async () => {
   $("#reloadAsk").classList.remove("on");
   readQ.length = 0; lookQ.length = 0; priceQ.length = 0; halted = true;
-  photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1;
+  photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1; shelfNames = {}; saveShelfNames(); // 棚の名前も最初に戻す
   try { await idb("images", "readwrite", st => st.clear()); await idb("state", "readwrite", st => st.clear()); } catch (e) {}
   try { await call("clearBackup"); } catch (e) {}
   savedLocal = savedDrive = null; driveErr = false; dirty = false;
@@ -1219,15 +1230,15 @@ function paintPager(){
   const pg = $("#pager"), on = filter === "shelf";
   pg.hidden = !on; if (!on) return;
   const ss = shelfList(), v = curViewShelf(), i = ss.indexOf(v);
-  const key = ss.join(",") + "|" + v + "|" + ss.map(n => hitsOfShelf(n)).join(",") + "|" + ss.map(n => photos.some(p => p.shelf === n && !p.t1) ? 1 : 0).join("");
+  const key = ss.map(n => shelfName(n)).join(",") + "|" + v + "|" + ss.map(n => hitsOfShelf(n)).join(",") + "|" + ss.map(n => photos.some(p => p.shelf === n && !p.t1) ? 1 : 0).join("");
   if (pg._key === key) return; pg._key = key;
   pg.innerHTML = '<button class="pg" id="pgPrev">◀</button><div class="pgs"></div><button class="pg" id="pgNext">▶</button>';
   const box = pg.querySelector(".pgs");
   for (const n of ss){
     const b = document.createElement("button"); b.className = "ps" + (n === v ? " on" : "");
     const busy = photos.some(p => p.shelf === n && !p.t1);
-    b.innerHTML = "棚" + n + "<small>" + (busy ? '<span class="spinner"></span>' : "") + "ヒット" + hitsOfShelf(n) + "</small>";
-    b.onclick = () => gotoShelf(n); box.append(b);
+    b.innerHTML = esc(shelfName(n)) + "<small>" + (busy ? '<span class="spinner"></span>' : "") + "ヒット" + hitsOfShelf(n) + "</small>";
+    b.onclick = () => n === v ? renameShelf(n) : gotoShelf(n); box.append(b); // 選んでいる棚をもう一度押すと、名前を変えられる
     if (n === v) setTimeout(() => b.scrollIntoView({inline: "center", block: "nearest"}), 0);
   }
   $("#pgPrev").disabled = i <= 0; $("#pgNext").disabled = i >= ss.length - 1;
@@ -1254,7 +1265,7 @@ function paintList(){
   const books = visible().slice().sort((a,b) => (a.photo.shelf-b.photo.shelf) || (pi(a)-pi(b)) || (prof(b)-prof(a)) || (a.photo.no-b.photo.no));
   list._key = key; list._order = books.map(b => b.id);
   const busy = filter === "shelf" ? photos.some(p => p.shelf === curViewShelf() && !p.t1) : photos.some(p => !p.t1);
-  if (!books.length){ list.innerHTML = '<div class="empty">' + (busy ? "読み取り・検索中…" : filter === "shelf" ? (photos.some(p => p.shelf === curViewShelf()) ? "棚" + curViewShelf() + "にはヒットがありません。" : "棚" + curViewShelf() + "はまだ写真がありません。📷 撮影してください。") : "該当する本はありません。") + "</div>"; list._heads = {}; return; }
+  if (!books.length){ list.innerHTML = '<div class="empty">' + (busy ? "読み取り・検索中…" : filter === "shelf" ? (photos.some(p => p.shelf === curViewShelf()) ? esc(shelfName(curViewShelf())) + "にはヒットがありません。" : esc(shelfName(curViewShelf())) + "はまだ写真がありません。📷 撮影してください。") : "該当する本はありません。") + "</div>"; list._heads = {}; return; }
   // 棚ごとの見出し（全部の棚・後で買う・仕入れたの一覧のとき）
   const grouped = filter === "hitall" || filter === "later" || filter === "bought";
   // 一覧を空にせず、必要な所だけ入れ替える（空にすると画面の高さが一瞬縮んで、見ている位置がずれるため）
@@ -1265,7 +1276,7 @@ function paintList(){
       lastShelf = b.photo.shelf;
       const n = books.filter(x => x.photo.shelf === lastShelf).length;
       const h = list._heads[lastShelf] || (list._heads[lastShelf] = Object.assign(document.createElement("div"), {className: "shelfhead"}));
-      const t = "棚" + lastShelf + "（" + n + "冊）"; if (h.textContent !== t) h.textContent = t;
+      const t = shelfName(lastShelf) + "（" + n + "冊）"; if (h.textContent !== t) h.textContent = t;
       want.push(h);
     }
     if (!b.el) b.el = makeCard(b); updateCard(b); want.push(b.el);
@@ -1706,8 +1717,8 @@ function openLocator(b){
   const p = b.photo; positions(p);
   $("#locTitle").textContent = b.title || b.t;
   $("#locWhere").textContent = b.row && b.row < 99
-    ? "棚" + p.shelf + " の " + p.no + "枚目　上から" + b.row + "段目・左から" + b.idx + "冊目"
-    : "棚" + p.shelf + " の " + p.no + "枚目（位置は読み取れませんでした）";
+    ? shelfName(p.shelf) + " の " + p.no + "枚目　上から" + b.row + "段目・左から" + b.idx + "冊目"
+    : shelfName(p.shelf) + " の " + p.no + "枚目（位置は読み取れませんでした）";
   const zc = $("#locZoom"), fc = $("#locFull");
   // 全体：同じ棚の写真を撮った順に上から並べて1つの棚として描き、その本に印（最後の写真が一番下）
   const W = 1200, GAP = 6, shelfPs = photos.filter(x => x.shelf === p.shelf && x.cv).sort((a, c) => a.no - c.no);
@@ -1816,6 +1827,8 @@ $("#kkSave").onclick = async () => {
   else $("#kkStat").textContent = "登録できませんでした：" + ((r && r.ng) || "キーを確かめてください");
 };
 $("#kkDel").onclick = async () => { if (!confirm("KeepaのAPIキーを消しますか？")) return; try { await call("setKeepaKey", ""); } catch (e) {} paintKeepaKey(); };
+
+$("#shelfNow").style.cursor = "pointer"; $("#shelfNow").title = "押すと棚の名前を変えられます"; $("#shelfNow").onclick = () => renameShelf(shelfNo);
 </script>
 </body>
 </html>
