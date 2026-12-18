@@ -555,7 +555,7 @@ function snapshot(){
   return {
     v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
     photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null})),
-    books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
+    books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
 }
 let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false, remoteOk = false;
@@ -869,7 +869,7 @@ async function readTile(p, t){
   drawPart(c.getContext("2d"), p, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
   const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
   let found = [];
-  try { found = await call("readTile", b64, modelOf(p), {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1}); }
+  try { found = await call("readTile", b64, modelOf(p), {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1, w: c.width, h: c.height}); }
   catch (e) {
     const msg = String(e.message || e);
     if (/クレジット切れ/.test(msg)) { // このタイルは未完了のまま残し、チャージ後に続きから読む
@@ -1756,13 +1756,33 @@ async function onScan(code){
 /* ---------- 本の場所を大きく表示 ---------- */
 /* AIが返した本の位置がおかしい（縦長の区画なのに、とても短い枠）ときは、その区画全体を「このあたり」として出す（2026-12-18） */
 function approxBox(b){
-  const p = b.photo, x = b.box; if (!x || !p.tiles) return null;
+  const p = b.photo, x = b.box; if (!x || !p.tiles || b.relocated) return null;
   const cx = (x.x1 + x.x2) / 2, cy = (x.y1 + x.y2) / 2;
   const t = p.tiles.filter(t => cx >= t.x && cx <= t.x + t.w && cy >= t.y && cy <= t.y + t.h).sort((a, c) => (a.w * a.h) - (c.w * c.h))[0];
   if (!t) return null;
   const bh = x.y2 - x.y1, bw = x.x2 - x.x1;
   const bad = (t.h > t.w * 1.3 && bh < t.h * 0.3) || bw < 4 || bh < 4;
   return bad ? {box: {x1: t.x, y1: t.y, x2: t.x + t.w, y2: t.y + t.h}} : null;
+}
+/* 位置がおかしい本は、その区画の画像だけをAIに見せて、もう一度探してもらう（1冊1回・約3円）。見つかったら赤い枠を正しい場所に出す */
+async function relocate(b, t){
+  if (b._relocating || b._relocTried) return; b._relocating = true;
+  try {
+    const p = b.photo, sw = t.x2 - t.x1, sh = t.y2 - t.y1, sc = Math.min(1, 1568 / Math.max(sw, sh));
+    const c = document.createElement("canvas"); c.width = Math.round(sw * sc); c.height = Math.round(sh * sc);
+    drawPart(c.getContext("2d"), p, t.x1, t.y1, sw, sh, 0, 0, c.width, c.height);
+    const r = await call("locateBook", c.toDataURL("image/jpeg", 0.88).split(",")[1], {t: b.title || b.t, a: b.a || "", p: b.pub || ""}, {w: c.width, h: c.height});
+    c.width = 1; c.height = 1;
+    b._relocTried = true;
+    if (Array.isArray(r) && r.length === 4){
+      b.box = {x1: t.x1 + r[0] * sw, y1: t.y1 + r[1] * sh, x2: t.x1 + r[2] * sw, y2: t.y1 + r[3] * sh};
+      b.relocated = true; if (b.el){ b.el.remove(); b.el = null; } positions(p); saveSoon(); renderAll();
+      if ($("#locator").classList.contains("open") && $("#locTitle").textContent === (b.title || b.t)) openLocator(b);
+    } else if ($("#locator").classList.contains("open") && $("#locTitle").textContent === (b.title || b.t)) {
+      $("#locWhere").textContent = shelfName(p.shelf) + " の " + p.no + "枚目　オレンジの範囲のどこか（AIでも位置を見つけられませんでした）";
+    }
+  } catch (e) { b._relocTried = true; }
+  finally { b._relocating = false; }
 }
 function openLocator(b){
   startScan(b);
@@ -1793,7 +1813,10 @@ function openLocator(b){
     fx.fillStyle = ap ? "rgba(255,140,0,.45)" : "rgba(255,30,20,.85)"; fx.fillRect(bx, by, bw, bh);
     fx.lineWidth = 9; fx.strokeStyle = ap ? "#ff8c00" : "#ff1e14"; fx.strokeRect(bx, by, bw, bh);
   }
-  if (ap) $("#locWhere").textContent = shelfName(p.shelf) + " の " + p.no + "枚目　オレンジの範囲のどこか（AIが本の位置をうまく読めませんでした）";
+  if (ap){
+    $("#locWhere").textContent = shelfName(p.shelf) + " の " + p.no + "枚目　本の位置をAIで調べ直しています…（オレンジの範囲のどこか）";
+    relocate(b, ap.box);
+  }
   // 拡大：本の周り（左右に数冊分、上下は段の高さくらい）
   if (b.box && !ap){
     const w0 = b.box.x2-b.box.x1, h0 = b.box.y2-b.box.y1;
