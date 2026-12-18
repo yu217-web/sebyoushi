@@ -1124,10 +1124,32 @@ function variantMarks(s){
 function candFits(b, c){ const read = variantMarks((b.t || "") + " " + (b.v || "")); for (const w of variantMarks(c.title)) if (!read.has(w)) return false; return true; }
 function candHit(b){
   if (!b.variant || !b.cands || b.chosen) return null;
-  return b.cands.find(c => c.asin !== b.asin && c.pv != null && candFits(b, c) && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
+  return b.cands.find(c => c.asin !== b.asin && c.pv != null && candFits(b, c) && !weakTitle(b, c.title) && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
 }
 function isHit(b){ return mainHit(b) || !!candHit(b); }
+/* 背表紙の書名とAmazonの書名がはっきり違う本は、ヒットにしない（2026-12-18）
+ * 例：「WORLD CAR GUIDE MINI」→『The Economist』、「本の雑誌 2025 12」→『本の雑誌 2026年12月号』
+ * Amazonの書名（副題の前）が背表紙に入っている、または一致度が高く、背表紙の数字（巻・年・号）もAmazonの書名にあるときだけ「同じ本」とみなす。
+ * 候補を選んだ本・バーコードで照合した本は、いつも同じ本とみなす */
+function weakTitle(b, title){
+  if (b.chosen || b.verified) return false;
+  title = title || b.title; if (!title) return true;
+  const n = s => String(s || "").normalize("NFKC").replace(/[\s　・･:：\-ー－()（）「」『』【】\[\]、。,.!！?？'"＂“”…]/g, "").toLowerCase();
+  const strip = x => String(x || "").replace(/[(（\[【][^)）\]】]*[)）\]】]/g, " ");
+  const read = n(b.t), am = n(strip(title)), core = n(strip(title).split(/[:：]/)[0]);
+  if (core.length >= 3 && read.includes(core)) return false; // Amazonの書名（副題の前）が、そのまま背表紙に読めている
+  const rec = (a, c) => { if (!a || !c) return 0; let h = 0, g = 0; for (let i = 0; i < a.length - 1; i++){ g++; if (c.includes(a.slice(i, i + 2))) h++; } return g ? h / g : 0; };
+  const similar = Math.max(rec(read, am), rec(am, read)) >= 0.6 || (read.length >= 3 && am.includes(read));
+  const rd = ((String(b.t || "") + " " + (b.v || "")).normalize("NFKC").match(/\d+/g) || []).filter(d => d.length <= 4);
+  const ad = String(title).normalize("NFKC").match(/\d+/g) || [];
+  const digitsOk = rd.every(d => ad.includes(d) || ad.some(e => String(Number(e)) === String(Number(d))) || (d.length === 2 && ad.some(e => e.length === 4 && e.endsWith(d))));
+  const cd = (strip(title).split(/[:：]/)[0].normalize("NFKC").match(/\d+/g) || []).filter(d => d.length <= 4); // Amazonの書名の巻数・年などが、背表紙にもあるか
+  const rall = (String(b.t || "") + " " + (b.v || "")).normalize("NFKC").match(/\d+/g) || [];
+  const backOk = cd.every(d => rall.includes(d) || rall.some(e => String(Number(e)) === String(Number(d))) || (d.length === 4 && rall.some(e => e.length === 2 && d.endsWith(e))));
+  return !(similar && digitsOk && backOk);
+}
 function mainHit(b){
+  if (weakTitle(b)) return false;
   if (S.noSellerHit && noData(b)) return !(S.rank > 0 && b.rank != null && b.rank > S.rank);
   if (S.noSellerHit && (noSeller(b) || onlyAcc(b))) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
   const pr = profitOf(b, sellPrice(b));
@@ -1358,7 +1380,7 @@ function updateCard(b){
   const conf = b.status === "notfound" ? "見つからず" : b.status === "error" ? "検索失敗"
     : (b.status === "done" && b.error) ? "価格取得待ち"
     : b.status !== "done" ? "検索中" : b.verified ? "照合済み"
-    : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
+    : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || weakTitle(b) || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
   const confCls = {"読取OK": "bh2", "照合済み": "bh2", "要確認": "bm", "見つからず": "bl", "検索失敗": "bl", "検索中": "bh2", "価格取得待ち": "bm"}[conf];
   let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (!mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : onlyAcc(b) ? "ヒット・中古は「可」だけ" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : b.rank == null ? "ヒット・ランキングなし" : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
   el._html = null;
@@ -1387,7 +1409,8 @@ function updateCard(b){
     : (b.cands && b.cands.length > 1 ? '<button class="candagain">ほかの候補を見る（' + (b.cands.length - 1) + "）</button>" : "");
   if (b.updating) html += '<div class="note"><span class="spinner"></span>この本の価格を確認しています…</div>';
   const shortHtml = shortRead(b) ? '<div class="merged">背表紙から読めたのは「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」だけです。別の本に当たっている可能性があります。下の候補か、バーコードで確かめてください。</div>' : "";
-  html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + shortHtml + mergedHtml + candHtml +
+  const weakHtml = (!shortRead(b) && b.status === "done" && b.asin && weakTitle(b)) ? '<div class="merged">背表紙の書名「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」と、Amazonの本の書名が違うようです。別の本の可能性が高いので、ヒットから外しています。バーコードで照合すると、正しい本ならヒットに戻ります。</div>' : "";
+  html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + shortHtml + weakHtml + mergedHtml + candHtml +
     (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
     '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
     '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : sellBasisText(b) + "で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
