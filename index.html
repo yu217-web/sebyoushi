@@ -205,6 +205,7 @@
   </div>
   <div id="pager" hidden></div>
   <div id="list"><div class="empty">棚を撮影すると、利益が出る本がここに出ます。</div></div>
+  <button class="ghost danger" id="delShelf" hidden style="margin-top:14px">🗑 この棚の写真と結果を消す</button>
 </main>
 
 <input id="scanCam" type="file" accept="image/*" capture="environment" hidden>
@@ -822,7 +823,32 @@ function warnLowCredit(){ // 残りの目安が$1を切ったら、30分に1回�
 /* 撮った順に進める：先に撮った写真（番号の小さい写真）の仕事から先にやる。印のない仕事（候補を選んだときなど）は最優先（2026-12-18） */
 function tag(p, fn){ fn._pid = p ? p.id : 0; return fn; }
 function takeFirst(Q){ let k = 0; for (let i = 1; i < Q.length; i++) if ((Q[i]._pid || 0) < (Q[k]._pid || 0)) k = i; return Q.splice(k, 1)[0]; }
+const gone = j => j._pid && !photos.some(p => p.id === j._pid); // 消した棚の写真の仕事はしない
+function dropGone(){ [readQ, lookQ].forEach(Q => { for (let i = Q.length - 1; i >= 0; i--) if (gone(Q[i])) Q.splice(i, 1); }); for (let i = priceQ.length - 1; i >= 0; i--) if (!photos.includes(priceQ[i].photo)) priceQ.splice(i, 1); }
+/* 棚ごとに消す（2026-12-18）：その棚の写真・読み取り結果・仕入れ値の入力を消す。今日の仕入れ数・見込み利益と、覚えた本は残る */
+async function deleteShelf(n){
+  const ps = photos.filter(p => p.shelf === n); if (!ps.length) return;
+  if (!confirm("「" + shelfName(n) + "」の写真" + ps.length + "枚と結果を消しますか？\n元に戻せません。（今日の仕入れの冊数・見込み利益は残ります）")) return;
+  const ids = ps.map(p => p.id);
+  for (let i = photos.length - 1; i >= 0; i--) if (photos[i].shelf === n) photos.splice(i, 1);
+  dropGone();
+  if (cur && ids.includes(cur.id)) cur = null; if (selected && ids.includes(selected.photo && selected.photo.id)) selected = null;
+  viewShelf = null; delete shelfNames[n]; delete shelfModels[n]; saveShelfNames(); saveShelfModels();
+  if (!photos.length){ shelfNo = 1; seq = 0; }
+  else if (!photos.some(p => p.shelf === shelfNo)) shelfNo = Math.max(...photos.map(p => p.shelf));
+  $("#viewer").hidden = true; list_reset(); paintShelfBar(); renderAll(); // 画面はすぐ変える。保存や控えの削除はそのあと裏で
+  for (const id of ids){ try { await idb("images", "readwrite", st => st.delete(id)); } catch (e) {} }
+  if (!photos.length){
+    try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
+    call("clearBackup").catch(() => {});
+    savedLocal = savedDrive = null; dirty = false;
+  } else {
+    call("deleteBackupPhotos", ids).catch(() => {});
+    dirty = true; saveNow(); clearTimeout(driveTimer); driveTimer = null; saveDrive();
+  }
+}
 function pump(){
+  dropGone();
   while (!halted && !noCredit && readRun < (probing ? 1 : 14) && readQ.length){ const j = takeFirst(readQ); readRun++; j().finally(() => { readRun--; pump(); }); }
   while (!halted && lookRun < 3 && lookQ.length){ const j = takeFirst(lookQ); lookRun++; j().finally(() => { lookRun--; pump(); }); }
 }
@@ -1235,6 +1261,8 @@ function gotoShelf(n){
 function list_reset(){ const l = $("#list"); l._order = null; l._key = null; }
 function paintPager(){
   const pg = $("#pager"), on = filter === "shelf";
+  const ds = $("#delShelf"), dv = curViewShelf(), dn = photos.filter(p => p.shelf === dv).length;
+  ds.hidden = !(on && dn); if (!ds.hidden){ const t = "🗑 「" + shelfName(dv) + "」の写真" + dn + "枚と結果を消す"; if (ds.textContent !== t) ds.textContent = t; ds.onclick = () => deleteShelf(dv); }
   pg.hidden = !on; if (!on) return;
   const ss = shelfList(), v = curViewShelf(), i = ss.indexOf(v);
   const key = ss.map(n => shelfName(n)).join(",") + "|" + v + "|" + ss.map(n => hitsOfShelf(n)).join(",") + "|" + ss.map(n => photos.some(p => p.shelf === n && !p.t1) ? 1 : 0).join("");
