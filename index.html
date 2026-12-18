@@ -178,6 +178,7 @@
     <div class="shelfnow"><span class="note">いま撮っている棚</span><b id="shelfNow">棚1</b><small id="shelfCount">写真0枚</small></div>
     <button id="nextShelf">次の棚へ ▶</button>
   </div>
+  <div class="seg" id="shelfModel" style="margin:6px 0 0"><button data-v="quick">この棚 Haiku（速い）</button><button data-v="accurate">この棚 Sonnet（精度）</button></div>
   <label class="shoot" for="cam">📷 撮影</label>
   <input id="cam" type="file" accept="image/*" capture="environment" hidden>
   <label class="ghost" for="pick">🖼 写真から選ぶ（複数OK）</label>
@@ -380,9 +381,15 @@ function renameShelf(n){
   saveShelfNames(); paintShelfBar(); renderAll(); saveSoon();
 }
 const photoLabel = p => shelfName(p.shelf) + "-" + p.no;
+/* 棚ごとの読み取りAI（Haiku／Sonnet）。決めていない棚は設定の読み取りAI。写真には、撮ったときのAIを覚えておく（2026-12-18） */
+let shelfModels = (() => { try { return JSON.parse(localStorage.getItem("bbs_shelfmodels") || "{}") || {}; } catch (e) { return {}; } })();
+function saveShelfModels(){ try { localStorage.setItem("bbs_shelfmodels", JSON.stringify(shelfModels)); } catch (e) {} }
+const shelfModel = n => shelfModels[n] || S.model;
+const modelOf = p => p.model || shelfModel(p.shelf);
+function paintShelfModel(){ document.querySelectorAll("#shelfModel button").forEach(x => x.classList.toggle("on", x.dataset.v === shelfModel(shelfNo))); }
 function paintShelfBar(){
   $("#shelfNow").textContent = shelfName(shelfNo) + " ✎";
-  $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚";
+  $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚"; paintShelfModel();
   $("#prevShelf").disabled = shelfNo <= 1;
 }
 $("#nextShelf").onclick = () => {
@@ -545,8 +552,8 @@ async function uploadPhoto(p){
 }
 function snapshot(){
   return {
-    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames,
-    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null})),
+    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
+    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null})),
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
 }
@@ -619,7 +626,7 @@ const restored = (async () => {
       const p = photos.find(x => x.id === o.pid); if (!p) continue;
       const b = Object.assign({}, o); delete b.pid; delete b.recheck; b.photo = p; p.books.push(b);
     }
-    seq = st.seq || 0; shelfNo = st.shelfNo || 1; if (st.shelfNames){ shelfNames = Object.assign({}, st.shelfNames, shelfNames); saveShelfNames(); }
+    seq = st.seq || 0; shelfNo = st.shelfNo || 1; if (st.shelfNames){ shelfNames = Object.assign({}, st.shelfNames, shelfNames); saveShelfNames(); } if (st.shelfModels){ shelfModels = Object.assign({}, st.shelfModels, shelfModels); saveShelfModels(); }
     if (st.buyLog){ for (const k in st.buyLog) if (!buyLog[k]) buyLog[k] = st.buyLog[k]; saveBuyLog(); } // 別のスマホで付けた「仕入れた」も合わせる
     cur = photos.filter(p => p.shelf === shelfNo).pop() || photos.find(p => p.id === st.curId) || photos[photos.length-1] || null;
     let resumed = 0;
@@ -720,7 +727,7 @@ $("#clearAll").onclick = () => {
 $("#clearYes").onclick = async () => {
   $("#reloadAsk").classList.remove("on");
   readQ.length = 0; lookQ.length = 0; priceQ.length = 0; halted = true;
-  photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1; shelfNames = {}; saveShelfNames(); // 棚の名前も最初に戻す
+  photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1; shelfNames = {}; saveShelfNames(); shelfModels = {}; saveShelfModels(); // 棚の名前も最初に戻す
   try { await idb("images", "readwrite", st => st.clear()); await idb("state", "readwrite", st => st.clear()); } catch (e) {}
   try { await call("clearBackup"); } catch (e) {}
   savedLocal = savedDrive = null; driveErr = false; dirty = false;
@@ -752,7 +759,7 @@ async function addPhoto(file){
   const w = Math.round(img.naturalWidth*sc), h = Math.round(img.naturalHeight*sc);
   const cv = document.createElement("canvas"); cv.width = w; cv.height = h; cv.getContext("2d").drawImage(img, 0, 0, w, h);
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
-  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: shelfNo, no: photos.filter(x => x.shelf === shelfNo).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
+  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: shelfNo, no: photos.filter(x => x.shelf === shelfNo).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band), model: shelfModel(shelfNo)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
   photos.push(p); cur = p; if (viewShelf !== shelfNo) { viewShelf = null; list_reset(); } paintShelfBar();
   await savePhotoImage(p);
   tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
@@ -828,7 +835,7 @@ async function readTile(p, t){
   drawPart(c.getContext("2d"), p, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
   const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
   let found = [];
-  try { found = await call("readTile", b64, S.model, {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1}); }
+  try { found = await call("readTile", b64, modelOf(p), {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1}); }
   catch (e) {
     const msg = String(e.message || e);
     if (/クレジット切れ/.test(msg)) { // このタイルは未完了のまま残し、チャージ後に続きから読む
@@ -1177,7 +1184,7 @@ function photoInfo(p){
     "・本の検索 " + (nb - nLook) + "/" + nb + "冊・価格 " + (nb - nLook - nPrice) + "/" + nb + "冊" + (p.t1 ? "" : "（" + sec(Date.now()) + "経過）");
   return p.t1
     ? '<div class="note">' + steps + '</div>' + photoLabel(p) + "：" + p.books.length + "冊を読み取り、ヒット" + hits + "冊（" + ((p.t1-p.t0)/1000).toFixed(0) + "秒）。緑の枠がヒットです。" +
-      (p.cv && !p.banded ? '<br><button class="redoBand" data-pid="' + p.id + '">段ごとに区切って読み直す（読み落としを拾う・約' + (S.model === "accurate" ? 30 : 2) + '円）</button>' : "")
+      (p.cv && !p.banded ? '<br><button class="redoBand" data-pid="' + p.id + '">段ごとに区切って読み直す（読み落としを拾う・約' + (modelOf(p) === "accurate" ? 30 : 2) + '円）</button>' : "")
     : (p.tiles.every(t => t.done)
       ? '<span class="spinner"></span>' + photoLabel(p) + "：" + steps + '<br>Amazonで検索しています（背表紙の読み取りは済んでいるので、AIの料金はかかりません）'
       : '<span class="spinner"></span>' + photoLabel(p) + "：" + steps + '<br>ヒットした本から下に出ます。');
@@ -1829,6 +1836,8 @@ $("#kkSave").onclick = async () => {
 $("#kkDel").onclick = async () => { if (!confirm("KeepaのAPIキーを消しますか？")) return; try { await call("setKeepaKey", ""); } catch (e) {} paintKeepaKey(); };
 
 $("#shelfNow").style.cursor = "pointer"; $("#shelfNow").title = "押すと棚の名前を変えられます"; $("#shelfNow").onclick = () => renameShelf(shelfNo);
+
+document.querySelectorAll("#shelfModel button").forEach(x => x.onclick = () => { shelfModels[shelfNo] = x.dataset.v; saveShelfModels(); paintShelfModel(); saveSoon(); }); paintShelfModel();
 </script>
 </body>
 </html>
