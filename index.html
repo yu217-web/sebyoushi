@@ -284,7 +284,23 @@ function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", Stri
 function bindGTabs(root){ root.querySelectorAll(".gtabs button").forEach(x => x.onclick = e => { e.stopPropagation(); setGRange(+x.dataset.d); }); }
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
 let kgSeq = 0; const kgMem = new Map(); // 一度取ったグラフはスマホの中に覚えておき、もう一度開いたときはすぐ出す
-function fetchBig(asin){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); return r; })); return kgMem.get(k); }
+function fetchBig(asin, pre){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); return r; })); return kgMem.get(k); }
+/* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
+const preQ = []; let preBusy = false, preStop = 0;
+async function prePump(){
+  if (preBusy) return; preBusy = true;
+  while (preQ.length){
+    const asin = preQ.shift();
+    if (gRange !== 365 || kgMem.has(asin + "|365") || Date.now() < preStop) continue;
+    const r = await fetchBig(asin, true);
+    if (r && (r.skip || r.nokey || r.err)){ kgMem.delete(asin + "|365"); preStop = Date.now() + (r.nokey ? 3600000 : 120000); preQ.length = 0; } // 券が少ない・キーなし → しばらく先取りを休む
+  }
+  preBusy = false;
+}
+const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return; const a = e.target.dataset.asin; preObs.unobserve(e.target);
+  if (a && !preQ.includes(a)) { preQ.push(a); prePump(); }
+}), {threshold: 0.5}) : null;
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
   gi.src = keepaGraph(asin, true); note.textContent = "ランキングの線を読み込み中…";
@@ -1321,7 +1337,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body);
-  const gim = el._body.querySelector("img.graph"); if (gim){ gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin), {passive: true}); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin), {passive: true}); if (preObs) preObs.observe(gim); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
