@@ -1754,6 +1754,16 @@ async function onScan(code){
 }
 
 /* ---------- 本の場所を大きく表示 ---------- */
+/* AIが返した本の位置がおかしい（縦長の区画なのに、とても短い枠）ときは、その区画全体を「このあたり」として出す（2026-12-18） */
+function approxBox(b){
+  const p = b.photo, x = b.box; if (!x || !p.tiles) return null;
+  const cx = (x.x1 + x.x2) / 2, cy = (x.y1 + x.y2) / 2;
+  const t = p.tiles.filter(t => cx >= t.x && cx <= t.x + t.w && cy >= t.y && cy <= t.y + t.h).sort((a, c) => (a.w * a.h) - (c.w * c.h))[0];
+  if (!t) return null;
+  const bh = x.y2 - x.y1, bw = x.x2 - x.x1;
+  const bad = (t.h > t.w * 1.3 && bh < t.h * 0.3) || bw < 4 || bh < 4;
+  return bad ? {box: {x1: t.x, y1: t.y, x2: t.x + t.w, y2: t.y + t.h}} : null;
+}
 function openLocator(b){
   startScan(b);
   if (!b.photo.cv){ showInfo("棚の写真を読み込んでいます。少し待ってからもう一度押してください。"); return; }
@@ -1777,13 +1787,15 @@ function openLocator(b){
     if (x === p && b.box) mark = {fs, oy};
     oy += hs[i] + GAP;
   });
+  const ap = approxBox(b), BX = ap ? ap.box : b.box;
   if (mark){
-    const {fs, oy: y0} = mark, bx = b.box.x1*fs, by = y0 + b.box.y1*fs, bw = (b.box.x2-b.box.x1)*fs, bh = (b.box.y2-b.box.y1)*fs;
-    fx.fillStyle = "rgba(255,30,20,.85)"; fx.fillRect(bx, by, bw, bh);
-    fx.lineWidth = 9; fx.strokeStyle = "#ff1e14"; fx.strokeRect(bx, by, bw, bh);
+    const {fs, oy: y0} = mark, bx = BX.x1*fs, by = y0 + BX.y1*fs, bw = (BX.x2-BX.x1)*fs, bh = (BX.y2-BX.y1)*fs;
+    fx.fillStyle = ap ? "rgba(255,140,0,.45)" : "rgba(255,30,20,.85)"; fx.fillRect(bx, by, bw, bh);
+    fx.lineWidth = 9; fx.strokeStyle = ap ? "#ff8c00" : "#ff1e14"; fx.strokeRect(bx, by, bw, bh);
   }
+  if (ap) $("#locWhere").textContent = shelfName(p.shelf) + " の " + p.no + "枚目　オレンジの範囲のどこか（AIが本の位置をうまく読めませんでした）";
   // 拡大：本の周り（左右に数冊分、上下は段の高さくらい）
-  if (b.box){
+  if (b.box && !ap){
     const w0 = b.box.x2-b.box.x1, h0 = b.box.y2-b.box.y1;
     const cw = Math.max(w0*7, p.w*0.25), ch = Math.max(h0*1.5, cw*0.75);
     const cx = Math.max(0, Math.min(p.w-cw, (b.box.x1+b.box.x2)/2 - cw/2)), cy = Math.max(0, Math.min(p.h-ch, (b.box.y1+b.box.y2)/2 - ch/2));
@@ -1793,6 +1805,10 @@ function openLocator(b){
     zx.fillStyle = "rgba(255,30,20,.5)"; zx.fillRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
     zx.lineWidth = 6; zx.strokeStyle = "#ff3b30";
     zx.strokeRect((b.box.x1-cx)*zs, (b.box.y1-cy)*zs, w0*zs, h0*zs);
+  } else if (ap){ // 位置があいまいなときは、その区画を拡大して見せる
+    const t = ap.box, sw = t.x2 - t.x1, sh = t.y2 - t.y1, zs = Math.min(1000 / sw, 1400 / sh);
+    zc.width = Math.round(sw*zs); zc.height = Math.round(sh*zs); zc.style.display = "block";
+    drawPart(zc.getContext("2d"), p, t.x1, t.y1, sw, sh, 0, 0, zc.width, zc.height);
   } else zc.style.display = "none";
   $("#locZoomLabel").style.display = zc.style.display;
   fc.style.width = "100%"; fc.style.margin = "";
