@@ -531,7 +531,7 @@ async function savePhotoImage(p){
   await dbReady;
   if (db){
     try {
-      const blob = await new Promise(r => p.cv.toBlob(r, "image/jpeg", 0.85));
+      const blob = p.cv.toBlob ? await new Promise(r => p.cv.toBlob(r, "image/jpeg", 0.85)) : await (await fetch(p.cv.src)).blob();
       const buf = await blob.arrayBuffer();
       await idb("images", "readwrite", st => st.put(buf, p.id));
     } catch (e) {}
@@ -674,10 +674,7 @@ async function loadRestoredPhotos(){
     }
     if (!blob) return;
     let img; try { img = await loadImage(blob); } catch { return; }
-    const k = p.tiles.every(t => t.done) ? SHRINK : 1; // 読み終わった写真は最初から半分の大きさで持つ
-    const cv = document.createElement("canvas"); cv.width = Math.round(p.w*k); cv.height = Math.round(p.h*k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    p.url = img.src; p.cv = cv;
-    if (k < 1) cv.toBlob(bl => { if (!bl) return; const old = p.url; p.url = URL.createObjectURL(bl); renderAll(); setTimeout(() => URL.revokeObjectURL(old), 3000); }, "image/jpeg", 0.9);
+    p.url = img.src; p.cv = img; // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
     p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
     for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける
     if (!p.backedUp) uploadPhoto(p);
@@ -739,16 +736,26 @@ $("#clearYes").onclick = async () => {
 $("#cam").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
 $("#pick").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
 /* 写真の一部を描く（座標は元の写真の大きさで指定。読み取り後に縮めた写真にも対応） */
-function drawPart(ctx, p, x, y, w, h, dx, dy, dw, dh){ const k = p.cv.width / p.w; ctx.drawImage(p.cv, x*k, y*k, w*k, h*k, dx, dy, dw, dh); }
+function drawPart(ctx, p, x, y, w, h, dx, dy, dw, dh){ const k = (p.cv.naturalWidth || p.cv.width) / p.w; ctx.drawImage(p.cv, x*k, y*k, w*k, h*k, dx, dy, dw, dh); }
 /* 読み取りが終わった写真は半分の大きさにして、スマホのメモリを空ける（多くの棚を撮っても落ちないように） */
 const SHRINK = 0.5;
+/* 2026-12-18 直し：棚をたくさん読むと、iPhoneの「お絵かき用の画面（canvas）」のメモリが足りなくなり、写真が真っ黒になっていた。
+ * 読み終わった写真は、canvas ではなく、ふつうの画像（JPEG）として持つ。画像はiPhoneが必要なときに読み直せるので消えない */
+function canvasOk(c){ try { if (!c || c.width < 2) return false; const d = c.getContext("2d").getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[3] > 0; } catch (e) { return false; } }
 function shrinkPhoto(p){
-  if (!p.cv || p.cv.width < p.w * 0.9 || !p.tiles.every(t => t.done)) return;
-  const c = document.createElement("canvas"); c.width = Math.round(p.w * SHRINK); c.height = Math.round(p.h * SHRINK);
-  c.getContext("2d").drawImage(p.cv, 0, 0, c.width, c.height);
-  p.cv.width = 1; p.cv.height = 1; // 大きい方をすぐ手放す
-  p.cv = c;
-  c.toBlob(bl => { if (!bl) return; const old = p.url; p.url = URL.createObjectURL(bl); renderAll(); if (old && old.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(old), 3000); }, "image/jpeg", 0.9);
+  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || !p.tiles.every(t => t.done)) return;
+  p.shrinking = true; const big = p.cv;
+  let c = document.createElement("canvas"); c.width = Math.round(p.w * SHRINK); c.height = Math.round(p.h * SHRINK);
+  try { c.getContext("2d").drawImage(big, 0, 0, c.width, c.height); } catch (e) {}
+  if (!canvasOk(c)){ c.width = 1; c.height = 1; c = big; } // 縮められなければ元のまま画像にする
+  c.toBlob(async bl => {
+    if (!bl){ p.shrinking = false; return; }
+    let im; try { im = await loadImage(bl); } catch (e) { p.shrinking = false; return; }
+    const old = p.url; p.cv = im; p.url = im.src; p.shrinking = false;
+    if (c !== big){ c.width = 1; c.height = 1; } big.width = 1; big.height = 1; // canvas は手放す
+    p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } });
+    renderAll(); if (old && old.startsWith("blob:") && old !== im.src) setTimeout(() => URL.revokeObjectURL(old), 3000);
+  }, "image/jpeg", 0.9);
 }
 const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
 
@@ -758,7 +765,8 @@ async function addPhoto(file){
   let img; try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); }
   const sc = Math.min(1, 3600 / Math.max(img.naturalWidth, img.naturalHeight));
   const w = Math.round(img.naturalWidth*sc), h = Math.round(img.naturalHeight*sc);
-  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; cv.getContext("2d").drawImage(img, 0, 0, w, h);
+  let cv = document.createElement("canvas"); cv.width = w; cv.height = h; try { cv.getContext("2d").drawImage(img, 0, 0, w, h); } catch (e) {}
+  if (!canvasOk(cv)){ cv.width = 1; cv.height = 1; cv = img; } // canvas が作れないほどメモリが少ないときは、画像のまま使う
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
   const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: shelfNo, no: photos.filter(x => x.shelf === shelfNo).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band), model: shelfModel(shelfNo)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
   photos.push(p); cur = p; if (viewShelf !== shelfNo) { viewShelf = null; list_reset(); } paintShelfBar();
