@@ -283,11 +283,12 @@ function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", Stri
   const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex") loadBigGraph(gi.dataset.asin); }
 function bindGTabs(root){ root.querySelectorAll(".gtabs button").forEach(x => x.onclick = e => { e.stopPropagation(); setGRange(+x.dataset.d); }); }
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
-let kgSeq = 0;
+let kgSeq = 0; const kgMem = new Map(); // 一度取ったグラフはスマホの中に覚えておき、もう一度開いたときはすぐ出す
+function fetchBig(asin){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); return r; })); return kgMem.get(k); }
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
   gi.src = keepaGraph(asin, true); note.textContent = "ランキングの線を読み込み中…";
-  let r = null; try { r = await call("keepaGraph", asin, gRange, true); } catch (e) { r = null; }
+  let r = null; try { r = await fetchBig(asin); } catch (e) { r = null; }
   if (my !== kgSeq) return;
   if (r && r.png){ gi.src = "data:image/png;base64," + r.png; note.textContent = "緑の線がランキング（下にあるほど売れています）。横にするともっと大きく見られます。"; }
   else if (r && r.nokey) note.textContent = "ランキングの線は、KeepaのAPIキーを登録すると出ます。";
@@ -1320,7 +1321,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body);
-  const gim = el._body.querySelector("img.graph"); if (gim) gim.onclick = () => openGraph(b.asin);
+  const gim = el._body.querySelector("img.graph"); if (gim){ gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin), {passive: true}); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
