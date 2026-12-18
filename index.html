@@ -254,6 +254,11 @@
     <a class="chargeBtn" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">💳 チャージ画面を開く（Claude Console）</a>
     <div class="creditset"><input id="creditBase" inputmode="decimal" placeholder="Consoleで見た残高（ドル）例 4.25"><button id="creditSave">残高を合わせる</button></div>
     <div class="note">このツールが使ったAIの料金を自分で数えて、残りの目安を出します。たまにClaude Consoleで実際の残高を見て、ここに入れて合わせてください。</div></div>
+  <div class="field"><label>KeepaのAPIキー（グラフにランキングの線を出す）</label>
+    <div id="kkStat" class="note">確認中…</div>
+    <div class="creditset"><input id="kkInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Keepaの「API」ページのアクセスキーを貼り付け"><button id="kkSave">登録</button></div>
+    <button id="kkDel" style="margin-top:6px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px" hidden>キーを消す</button>
+    <div class="note">キーはGoogleのサーバーにだけ保存します。この画面には表示しません。グラフを押して大きく開いたときに、1枚1トークン使います。</div></div>
   <div class="field"><label>読み取りAI</label>
     <div class="seg" id="modelSeg"><button data-v="quick">安い・速い（Haiku）</button><button data-v="accurate">精度重視（Sonnet）</button></div></div>
   <div class="field"><label>写真の区切り方</label>
@@ -402,7 +407,7 @@ function bindSeg(id, key, conv){
 const str = v => v, bool = v => v === "true";
 function paintSettings(){ ["#accSeg","#noSellerSeg","#modelSeg","#gridSeg"].forEach(id => $(id)._paint()); }
 bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#gridSeg","grid",str);
-$("#openSettings").onclick = () => { paintBuyStats(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; paintSettings(); $("#settings").classList.add("open"); };
+$("#openSettings").onclick = () => { paintBuyStats(); paintKeepaKey(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; paintSettings(); $("#settings").classList.add("open"); };
 $("#xSettings").onclick = () => $("#closeSettings").click();
 $("#closeSettings").onclick = async () => {
   S.profit=+$("#fProfit").value||0; S.rank=+$("#fRank").value||0; S.cost=+$("#fCost").value||0;
@@ -1777,6 +1782,19 @@ setInterval(() => { if (viewerPhotos().some(p => !p.t1)) paintViewer(); }, 1000)
 $("#gvTabs").innerHTML = gTabs(); bindGTabs($("#gview"));
 $("#gvClose").onclick = () => { $("#gview").style.display = "none"; };
 $("#gview").onclick = e => { if (e.target.id === "gview") $("#gview").style.display = "none"; };
+
+/* KeepaのAPIキー：設定画面から登録する。キーはサーバー（スクリプト プロパティ）にだけ送り、この画面や端末には残さない（2026-12-18） */
+function kkText(r){ return r && r.set ? "✓ 登録済み" + (r.rate ? "（1分に" + r.rate + "トークン・今" + (r.left != null ? r.left : "?") + "トークン）" : "") : "まだ登録されていません"; }
+async function paintKeepaKey(){ $("#kkStat").textContent = "確認中…"; let r = null; try { r = await call("keepaKeyStatus"); } catch (e) {} $("#kkStat").textContent = r ? kkText(r) : "確認できませんでした"; $("#kkDel").hidden = !(r && r.set); }
+$("#kkSave").onclick = async () => {
+  const v = $("#kkInput").value.trim(); if (!v) return;
+  $("#kkStat").textContent = "確認中…"; let r = null;
+  try { r = await call("setKeepaKey", v); } catch (e) { r = { ng: String(e.message || e) }; }
+  $("#kkInput").value = "";
+  if (r && r.set){ $("#kkStat").textContent = "登録しました " + kkText(r); $("#kkDel").hidden = false; }
+  else $("#kkStat").textContent = "登録できませんでした：" + ((r && r.ng) || "キーを確かめてください");
+};
+$("#kkDel").onclick = async () => { if (!confirm("KeepaのAPIキーを消しますか？")) return; try { await call("setKeepaKey", ""); } catch (e) {} paintKeepaKey(); };
 </script>
 </body>
 </html>
