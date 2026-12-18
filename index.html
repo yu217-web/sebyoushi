@@ -231,7 +231,7 @@
 <div id="live"><div class="lvwrap"><video id="liveV" playsinline muted autoplay></video><div class="guide"></div><div class="lvmsg" id="liveMsg">バーコードを白い枠の中に、赤い線に合わせて写してください</div></div>
   <div class="lvbtns"><button id="liveShot">読めない時：今の画面で読む</button><button id="livePhoto">📷 写真で撮る</button><button id="liveClose">✕ やめる</button></div></div>
 <div id="bookSheet"><div class="bsin"><div class="bshead"><button id="bsList">一覧のこの本へ</button><button id="bsClose">✕ 閉じる</button></div><div id="bsBody"></div></div></div>
-<div id="gview"><div class="gvin"><div class="gvhead"><span id="gvTabs"></span><button id="gvClose">✕ 閉じる</button></div><img id="gvImg" alt="Keepaグラフ"><div class="gvnote">緑の線がランキング（下にあるほど売れています）。横にするともっと大きく見られます。</div></div></div>
+<div id="gview"><div class="gvin"><div class="gvhead"><span id="gvTabs"></span><button id="gvClose">✕ 閉じる</button></div><img id="gvImg" alt="Keepaグラフ"><div class="gvnote" id="gvNote"></div></div></div>
 <div id="settings"><div class="sheet">
   <button id="xSettings" class="xbtn" aria-label="閉じる">✕</button>
   <div id="buyToday" class="buyToday"></div>
@@ -275,9 +275,21 @@ const gTabs = () => '<div class="gtabs">' + G_RANGES.map(([d, t]) => '<button da
 function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", String(d)); } catch (e) {}
   document.querySelectorAll("img.graph[data-asin]").forEach(im => { im.src = keepaGraph(im.dataset.asin); });
   document.querySelectorAll(".gtabs button").forEach(x => x.classList.toggle("on", +x.dataset.d === d));
-  const gi = $("#gvImg"); if (gi && gi.dataset.asin) gi.src = keepaGraph(gi.dataset.asin, true); }
+  const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex") loadBigGraph(gi.dataset.asin); }
 function bindGTabs(root){ root.querySelectorAll(".gtabs button").forEach(x => x.onclick = e => { e.stopPropagation(); setGRange(+x.dataset.d); }); }
-function openGraph(asin){ const gi = $("#gvImg"); gi.dataset.asin = asin; gi.src = keepaGraph(asin, true); $("#gview").style.display = "flex"; }
+/* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
+let kgSeq = 0;
+async function loadBigGraph(asin){
+  const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
+  gi.src = keepaGraph(asin, true); note.textContent = "ランキングの線を読み込み中…";
+  let r = null; try { r = await call("keepaGraph", asin, gRange, true); } catch (e) { r = null; }
+  if (my !== kgSeq) return;
+  if (r && r.png){ gi.src = "data:image/png;base64," + r.png; note.textContent = "緑の線がランキング（下にあるほど売れています）。横にするともっと大きく見られます。"; }
+  else if (r && r.nokey) note.textContent = "ランキングの線は、KeepaのAPIキーを登録すると出ます。";
+  else if (r && r.err === 429) note.textContent = "Keepaのトークンが足りないため、ランキングの線は出せませんでした。少し待ってからもう一度開いてください。";
+  else note.textContent = "ランキングの線を読み込めませんでした。";
+}
+function openGraph(asin){ const gi = $("#gvImg"); gi.dataset.asin = asin; $("#gview").style.display = "flex"; loadBigGraph(asin); }
 const amazonPage = asin => "https://www.amazon.co.jp/dp/" + asin;
 /* ---------- サーバーとのやり取り ----------
  * ・今のツール（Googleの中）：google.script.run
