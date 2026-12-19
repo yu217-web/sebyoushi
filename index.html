@@ -982,14 +982,44 @@ async function relookPrices(p, books){
   } catch (e) { books.forEach(b => { b.status = "done"; delete b.recheck; if (!b.error) b.error = String(e.message || e); }); }
   p.pendingLook--; checkDone(p); saveSoon(); renderAll();
 }
+/* ---------- 自信がない本だけ、Sonnetで背表紙を読み直す（2026-12-19） ----------
+ * Amazonで決めきれなかった本（見つからず・候補だけ）の背表紙を写真から切り出して、Sonnetにもう一度読ませる。
+ * 読みが変わったら、その読みでもう一度Amazonを探す。1冊2〜3円。1冊につき1回だけ。 */
+const rrQ = []; let rrRun = 0;
+const needsReread = b => b.status === "notfound" && !b.tooShort && !b._rr && !b._manual && b.box && b.photo && b.photo.cv && S.reread !== false;
+function queueReread(b){ b._rr = true; rrQ.push(b); pumpReread(); }
+function pumpReread(){ while (!halted && rrRun < 2 && rrQ.length){ const b = rrQ.shift(); if (!photos.includes(b.photo)) continue; rrRun++; doReread(b).finally(() => { rrRun--; pumpReread(); }); } }
+async function doReread(b){
+  const p = b.photo; let b64;
+  try {
+    const pad = 10, x = Math.max(0, b.box.x1 - pad), y = Math.max(0, b.box.y1 - pad), w = Math.min(p.w - x, b.box.x2 - b.box.x1 + pad * 2), h = Math.min(p.h - y, b.box.y2 - b.box.y1 + pad * 2);
+    const k = (p.cv.naturalWidth || p.cv.width) / p.w, sc = Math.min(2, 1400 / (h * k)) * k; // 元の写真の解像度のまま（長い辺は1400まで）
+    const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc));
+    drawPart(cv.getContext("2d"), p, x, y, w, h, 0, 0, cv.width, cv.height);
+    b64 = cv.toDataURL("image/jpeg", 0.9).split(",")[1];
+  } catch (e) { return; }
+  b.rereading = true; renderAll();
+  let r = null; try { r = await call("rereadSpine", b64, {t: b.t, a: b.a, p: b.pub, v: b.v}); } catch (e) {}
+  b.rereading = false;
+  if (!r || !r.one || !r.t){ renderAll(); return; }
+  const n = s => String(s || "").normalize("NFKC").replace(/[\s　・:：\-ー－()（）「」『』【】]/g, "").toLowerCase();
+  const changed = n(r.t) !== n(b.t) || n(r.v) !== n(b.v) || (r.k && !b.k) || (r.p && n(r.p) !== n(b.pub)) || (r.a && n(r.a) !== n(b.a));
+  if (!changed){ renderAll(); return; }
+  b.reread = {t: b.t, a: b.a, p: b.pub, v: b.v}; // 前の読み（カードに出す）
+  b.t = r.t; b.v = r.v; if (r.a) b.a = r.a; if (r.p) b.pub = r.p; b.k = r.k || "";
+  b.status = "looking"; p.pendingLook++; p.t1 = null;
+  lookQ.push(tag(p, () => lookup(p, [b]))); renderAll(); pump(); saveSoon();
+}
+
 async function lookup(p, books){
   try {
-    const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
+    const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, k: b.k || "", c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
     for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; delete b.numVar; Object.assign(b, r); if (r.asin && r.genre === undefined) fillGenresSoon(); // 記憶から出した本でジャンルがないときは、あとでまとめて取る
       if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
     queuePrice(books.filter(b => b.status === "pricing"));
     books.forEach(b => { if (!b.costManual && b.asin) b.cost = autoCost(b); });
     books.forEach(queueCands);
+    books.forEach(b => { if (needsReread(b)) queueReread(b); });
   } catch (e) {
     if (!books.some(b => b._retried)){ // 通信の失敗は1回だけ自動でやり直す
       books.forEach(b => b._retried = true);
@@ -1425,6 +1455,7 @@ function showCheck(title, items, note){
   tally(); list.scrollTop = 0; v.classList.add("on");
   $("#rvClose").onclick = () => { v.classList.remove("on"); io.disconnect(); list.innerHTML = ""; };
 }
+const rrNote = b => b.reread ? '<div class="note">🔁 Sonnetで読み直しました（前の読み：「' + esc([b.reread.t, b.reread.v].filter(Boolean).join(" ")) + '」）</div>' : "";
 function makeCard(b){
   const el = document.createElement("div"); el.className = "card";
   el.innerHTML = '<div class="row1"><div class="thumbs"></div><div class="body"></div></div>';
@@ -1458,7 +1489,7 @@ function updateCard(b){
     // 自信がなくて決めなかった本は、似た本を候補として出す。タップするとその本で価格を調べる（2026-12-19）
     const nfCands = b.status === "notfound" && b.cands && b.cands.length ? '<div class="cands"><div class="candq">' + (b.numVar ? "背表紙の数字（巻・号）が読めませんでした。数字だけが違う本を出しています。合うものをタップしてください。" : "似た本はありますが、背表紙と合うか自信がありません。この中にあればタップしてください。") + '</div>' +
       b.cands.map((c, i) => '<button class="cand" data-i="' + i + '">' + (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small></span></button>").join("") + "</div>" : "";
-    el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" + nfCands +
+    el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + (b.rereading ? '<div class="note"><span class="spinner"></span>Sonnetで背表紙を読み直しています…</div>' : "") + rrNote(b) + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" + nfCands +
       '<input class="q" value="' + esc([b.t,b.v].filter(Boolean).join(" ")) + '"><div class="btns"><button class="re">再検索</button></div>';
     el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
     bindSplit();
@@ -1481,7 +1512,7 @@ function updateCard(b){
   if (b.updating) html += '<div class="note"><span class="spinner"></span>この本の価格を確認しています…</div>';
   const shortHtml = shortRead(b) ? '<div class="merged">背表紙から読めたのは「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」だけです。別の本に当たっている可能性があります。下の候補か、バーコードで確かめてください。</div>' : "";
   const weakHtml = (!shortRead(b) && b.status === "done" && b.asin && weakTitle(b)) ? '<div class="merged">背表紙の書名「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」と、Amazonの本の書名が違うようです。別の本の可能性が高いので、ヒットから外しています。バーコードで照合すると、正しい本ならヒットに戻ります。</div>' : "";
-  html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + shortHtml + weakHtml + mergedHtml + candHtml +
+  html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + rrNote(b) + shortHtml + weakHtml + mergedHtml + candHtml +
     (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
     '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
     '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : sellBasisText(b) + "で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
@@ -1517,7 +1548,7 @@ function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curVi
   if (to === "viewer") $("#viewer").scrollIntoView({behavior:"smooth", block:"start"}); }
 /* 写真でタップした本は、一覧をスクロールせずに、その本のカードを下から出して見せる（必ずその本が出る） */
 let sheetBook = null, sheetSig = "";
-const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, markOf(b)]);
+const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, markOf(b), !!b.rereading, !!b.reread, b.t]);
 function paintSheet(force){
   if (!sheetBook) return;
   const body = $("#bsBody");
