@@ -790,7 +790,7 @@ const SHRINK = 0.5;
  * 読み終わった写真は、canvas ではなく、ふつうの画像（JPEG）として持つ。画像はiPhoneが必要なときに読み直せるので消えない */
 function canvasOk(c){ try { if (!c || c.width < 2) return false; const d = c.getContext("2d").getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[3] > 0; } catch (e) { return false; } }
 function shrinkPhoto(p){
-  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || !p.tiles.every(t => t.done)) return;
+  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || p.tiling || !p.tiles.every(t => t.done)) return;
   p.shrinking = true; const big = p.cv;
   let c = document.createElement("canvas"); c.width = Math.round(p.w * SHRINK); c.height = Math.round(p.h * SHRINK);
   try { c.getContext("2d").drawImage(big, 0, 0, c.width, c.height); } catch (e) {}
@@ -815,12 +815,15 @@ async function addPhoto(file){
   const w = Math.round(img.naturalWidth*sc), h = Math.round(img.naturalHeight*sc);
   let cv = document.createElement("canvas"); cv.width = w; cv.height = h; try { cv.getContext("2d").drawImage(img, 0, 0, w, h); } catch (e) {}
   if (!canvasOk(cv)){ cv.width = 1; cv.height = 1; cv = img; } // canvas が作れないほどメモリが少ないときは、画像のまま使う
+  // 写真はすぐ画面に出す。段の区切り（AIに聞く・数秒）はそのあとで（2026-12-20）
+  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: myShelf, no: photos.filter(x => x.shelf === myShelf).length + 1, url: img.src, w, h, cv, books: [], tiles: [], tiling: true, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: false, model: shelfModel(myShelf)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
+  photos.push(p); cur = p; if (viewShelf !== myShelf) { viewShelf = null; list_reset(); } paintShelfBar(); renderAll();
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
-  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: myShelf, no: photos.filter(x => x.shelf === myShelf).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band), model: shelfModel(shelfNo)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
-  photos.push(p); cur = p; if (viewShelf !== myShelf) { viewShelf = null; list_reset(); } paintShelfBar();
-  await savePhotoImage(p);
+  p.tiles = tiles; p.tiling = false; p.banded = tiles.some(t => t.band);
+  if (!photos.includes(p)) return; // 区切っている間に消された
   tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
   pump(); renderAll(); warnLowCredit();
+  savePhotoImage(p); // 写真の保存は読み取りと同時に進める（保存を待ってから読み始めると遅い）
 }
 /* 従来の区切り：上下を大きく重ねる（本の高さが重なりより長いと、区切りで切れて読めない本が出る） */
 function gridTiles(w, h){
@@ -1178,7 +1181,7 @@ function titleMatch(read, title){
   const r = n(read), a = n(strip(title)), m = n(first(read)), am = n(first(strip(title)));
   return Math.max(rec(r, a), m.length >= 3 ? 0.9 * rec(m, a) : 0, am.length >= 3 ? 0.9 * rec(am, r) : 0);
 }
-function checkDone(p){ if (!p.t1 && p.read >= p.tiles.length && p.pendingLook === 0 && !p.books.some(b => b.status === "pricing" || b._inPrice)){ p.t1 = Date.now(); } }
+function checkDone(p){ if (!p.t1 && !p.tiling && p.read >= p.tiles.length && p.pendingLook === 0 && !p.books.some(b => b.status === "pricing" || b._inPrice)){ p.t1 = Date.now(); } }
 
 /* ---------- profit ---------- */
 // 手数料の概算は、本の実際の手数料に近い数字にする
@@ -1280,7 +1283,7 @@ function paintTabs(){
   for (const p of photos.filter(p => p.shelf === curViewShelf())){ // 写真のタブは表示中の棚の分だけ
     const hits = p.books.filter(b => b.status === "done" && isHit(b)).length;
     const allRead = p.tiles.every(t => t.done);
-    const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
+    const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (p.tiling ? "準備中" : allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
     const b = document.createElement("button"); b.className = "tab" + (p === cur ? " on" : "");
     b.innerHTML = photoLabel(p) + "<small>" + st + "・ヒット" + hits + "</small>";
     b.onclick = () => { cur = p; selected = null; if (filter === "shelf" && p.shelf !== curViewShelf()){ gotoShelf(p.shelf); return; } renderAll(); }; box.append(b);
