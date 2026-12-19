@@ -199,7 +199,6 @@
     <div class="shelfnow"><span class="note">いま撮っている棚</span><b id="shelfNow">棚1</b><small id="shelfCount">写真0枚</small></div>
     <button id="nextShelf">次の棚へ ▶</button>
   </div>
-  <label class="autonext"><input type="checkbox" id="autoNext"> 1枚撮るごとに自動で次の棚へ進む</label>
   <div class="seg" id="shelfModel" style="margin:6px 0 0"><button data-v="quick">この棚 Haiku（速い）</button><button data-v="accurate">この棚 Sonnet（精度）</button></div>
   <label class="shoot" for="cam">📷 撮影</label>
   <input id="cam" type="file" accept="image/*" capture="environment" hidden>
@@ -393,7 +392,7 @@ function showPair(ng){
   };
 }
 
-let S = {grid:"3x2", model:"quick", reread:true, autoNext:false, cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
+let S = {grid:"3x2", model:"quick", reread:true, cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
 // 設定はスマホにも控えておく（サーバーから読めなかったときに基本の値に戻ってしまわないように）
 try { const ls = JSON.parse(localStorage.getItem("bbs_settings") || "null"); if (ls) S = Object.assign(S, ls); } catch (e) {}
 const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.stringify(S)); } catch (e) {} };
@@ -420,9 +419,7 @@ function paintShelfBar(){
   $("#shelfNow").textContent = shelfName(shelfNo) + " ✎";
   $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚"; paintShelfModel();
   $("#prevShelf").disabled = shelfNo <= 1;
-  $("#autoNext").checked = !!S.autoNext;
 }
-$("#autoNext").onchange = e => { S.autoNext = e.target.checked; S._at = Date.now(); keepSettings(); };
 $("#nextShelf").onclick = () => {
   if (!photos.some(p => p.shelf === shelfNo)) return; // 空の棚は飛ばさない
   shelfNo++; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0);
@@ -791,9 +788,7 @@ const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onlo
 
 async function addPhoto(file){
   await restored;
-  // 撮った棚の番号はここで決める。「1枚ごとに次の棚へ」がオンなら、すぐ次の棚に進めておく（2026-12-20）
   const myShelf = shelfNo;
-  if (S.autoNext){ shelfNo++; if (shelfModels[myShelf] && !shelfModels[shelfNo]){ shelfModels[shelfNo] = shelfModels[myShelf]; saveShelfModels(); } paintShelfBar(); saveSoon(); }
   halted = false; hideBanner();
   let img; try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); }
   const sc = Math.min(1, 3600 / Math.max(img.naturalWidth, img.naturalHeight));
