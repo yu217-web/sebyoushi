@@ -114,10 +114,13 @@
   .shelfbar .slbtn{display:block;margin:5px auto 0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:4px 10px;font-size:12px;font-weight:400;white-space:nowrap;min-height:0;width:auto}
   #shelfList{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:32;display:none;align-items:flex-end;justify-content:center}
   #shelfList.on{display:flex}
-  #shelfList .slin{background:var(--bg,#fff);width:100%;max-width:640px;max-height:80vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+  #shelfList .slin{position:relative;background:var(--bg,#fff);width:100%;max-width:640px;max-height:80vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
   #shelfList .slhead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
   #shelfList .slhead button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 12px}
-  #slItems{overflow-y:auto;padding:6px 10px 16px}
+  #slItems{overflow-y:auto;padding:6px 10px 16px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+  body.noscroll{overflow:hidden;touch-action:none}
+  #shelfList{touch-action:none}
+  #shelfList .slin{touch-action:pan-y}
   .slrow{display:flex;justify-content:space-between;align-items:center;width:100%;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:12px;margin:6px 0;font-size:15px;text-align:left}
   .slrow span{font-size:12px;color:var(--muted)}
   .slrow.on{border-color:var(--green);background:var(--green-soft)}
@@ -431,9 +434,11 @@ function paintShelfBar(){
   $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚"; paintShelfModel();
   $("#prevShelf").disabled = shelfNo <= 1;
 }
-$("#slClose").onclick = () => $("#shelfList").classList.remove("on");
+const closeShelfList = () => { $("#shelfList").classList.remove("on"); document.body.classList.remove("noscroll"); };
+$("#slClose").onclick = closeShelfList;
 $("#shootList").onclick = () => openShelfList("shoot");
-$("#shelfList").onclick = e => { if (e.target.id === "shelfList") $("#shelfList").classList.remove("on"); };
+$("#shelfList").onclick = e => { if (e.target.id === "shelfList") closeShelfList(); };
+$("#shelfList").addEventListener("touchmove", e => { if (!e.target.closest("#slItems")) e.preventDefault(); }, {passive: false}); // 一覧の外を触っても後ろの画面がスクロールしないように
 $("#nextShelf").onclick = () => {
   if (!photos.some(p => p.shelf === shelfNo)) return; // 空の棚は飛ばさない
   shelfNo++; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0);
@@ -1401,23 +1406,29 @@ function openShelfList(mode){
   const shoot = mode === "shoot";
   const v = $("#shelfList"), box = $("#slItems"), cur = shoot ? shelfNo : curViewShelf();
   v.querySelector(".slhead b").textContent = shoot ? "撮る棚を選ぶ" : "見る棚を選ぶ";
-  box.replaceChildren();
+  box.replaceChildren(); box.scrollTop = 0;
+  v.classList.add("on"); document.body.classList.add("noscroll"); // 先に開いて、後ろの画面は動かないようにする
+  requestAnimationFrame(() => fillShelfList(shoot, cur));
+}
+function fillShelfList(shoot, cur){
+  const v = $("#shelfList"), box = $("#slItems"), hits = hitsByShelf();
   const maxP = Math.max(0, ...photos.map(p => p.shelf)), maxN = maxP; // 新しい棚＝写真がある最後の棚の次
   const list = shoot ? Array.from({length: Math.max(maxP, shelfNo)}, (_, k) => k + 1) : shelfList();
   if (shoot){ const nb = document.createElement("button"); nb.className = "slrow"; const t = document.createElement("b"); t.textContent = "＋ 新しい棚（" + shelfName(maxN + 1) + "）"; nb.append(t);
-    nb.onclick = () => { v.classList.remove("on"); shelfNo = maxN + 1; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); }; box.append(nb); }
+    nb.onclick = () => { closeShelfList(); shelfNo = maxN + 1; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); }; box.append(nb); }
   list.forEach(n => {
     const busy = photos.some(p => p.shelf === n && !p.t1), np = photos.filter(p => p.shelf === n).length;
     const b = document.createElement("button"); b.className = "slrow" + (n === cur ? " on" : "");
     const nm = document.createElement("b"); nm.textContent = shelfName(n);
-    const info = document.createElement("span"); info.textContent = "写真" + np + "枚・ヒット" + hitsOfShelf(n) + (busy ? "・読み取り中" : "");
-    b.append(nm, info); b.onclick = () => { v.classList.remove("on"); if (shoot){ shelfNo = n; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); } else gotoShelf(n); };
+    const info = document.createElement("span"); info.textContent = "写真" + np + "枚・ヒット" + (hits[n] || 0) + (busy ? "・読み取り中" : "");
+    b.append(nm, info); b.onclick = () => { closeShelfList(); if (shoot){ shelfNo = n; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); } else gotoShelf(n); };
     box.append(b);
   });
-  v.classList.add("on");
-  const on = box.querySelector(".on"); if (on) setTimeout(() => on.scrollIntoView({block: "center"}), 0);
+  const on = box.querySelector(".on"); if (on) box.scrollTop = Math.max(0, on.offsetTop - box.clientHeight / 2); // 一覧の中だけ動かす（後ろの画面は動かさない）
 }
 function hitsOfShelf(n){ return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => b.status === "done" && isHit(b)).length, 0); }
+/* 全部の棚のヒット数を1回でまとめて数える（一覧を速く開くため） */
+function hitsByShelf(){ const m = {}; for (const p of photos){ let c = 0; for (const b of p.books) if (b.status === "done" && isHit(b)) c++; m[p.shelf] = (m[p.shelf] || 0) + c; } return m; }
 function visible(){
   if (filter === "shelf"){ const v = curViewShelf(); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned); }
   if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned);
