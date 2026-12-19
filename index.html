@@ -1388,8 +1388,13 @@ function updateCard(b){
   if (b.status === "pricing"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.title || b.t) + '</div><div class="note"><span class="spinner"></span>価格を調べています…</div>'; return; }
   const mergedHtml = maybeMerged(b) ? '<div class="merged">2冊以上をまとめて1冊として読んだかもしれません。<button class="split">1冊ずつに分けて読み直す（約1円）</button></div>' : "";
   const bindSplit = () => { const sp = el._body.querySelector(".split"); if (sp) sp.onclick = () => splitReread(b); };
-  if (b.status !== "done"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" +
+  if (b.status !== "done"){
+    // 自信がなくて決めなかった本は、似た本を候補として出す。タップするとその本で価格を調べる（2026-12-19）
+    const nfCands = b.status === "notfound" && b.cands && b.cands.length ? '<div class="cands"><div class="candq">似た本はありますが、背表紙と合うか自信がありません。この中にあればタップしてください。</div>' +
+      b.cands.map((c, i) => '<button class="cand" data-i="' + i + '">' + (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small></span></button>").join("") + "</div>" : "";
+    el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" + nfCands +
       '<input class="q" value="' + esc([b.t,b.v].filter(Boolean).join(" ")) + '"><div class="btns"><button class="re">再検索</button></div>';
+    el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
     bindSplit();
     el._body.querySelector(".re").onclick = () => { b.t = el._body.querySelector(".q").value; b.v = ""; b.a = ""; b._manual = true; b.status = "looking"; b.photo.pendingLook++; b.photo.t1 = null; lookQ.push(tag(b.photo, () => lookup(b.photo, [b]))); renderAll(); pump(); };
     return; }
