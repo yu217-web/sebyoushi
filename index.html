@@ -810,14 +810,24 @@ async function addPhoto(file){
   await restored;
   const myShelf = shelfNo;
   halted = false; hideBanner();
-  let img; try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); }
-  const sc = Math.min(1, 3600 / Math.max(img.naturalWidth, img.naturalHeight));
-  const w = Math.round(img.naturalWidth*sc), h = Math.round(img.naturalHeight*sc);
-  let cv = document.createElement("canvas"); cv.width = w; cv.height = h; try { cv.getContext("2d").drawImage(img, 0, 0, w, h); } catch (e) {}
-  if (!canvasOk(cv)){ cv.width = 1; cv.height = 1; cv = img; } // canvas が作れないほどメモリが少ないときは、画像のまま使う
+  // 写真の読み込み（デコード）は画面を止めないやり方で行う。止まっている間はボタンが押せないため（2026-12-20）
+  const yieldUI = () => new Promise(r => setTimeout(r, 0));
+  let img = null, bmp = null;
+  try { if (window.createImageBitmap) bmp = await createImageBitmap(file); } catch (e) { bmp = null; }
+  if (!bmp){ try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); } }
+  await yieldUI();
+  const srcW = bmp ? bmp.width : img.naturalWidth, srcH = bmp ? bmp.height : img.naturalHeight;
+  const sc = Math.min(1, 3600 / Math.max(srcW, srcH));
+  const w = Math.round(srcW*sc), h = Math.round(srcH*sc);
+  let cv = document.createElement("canvas"); cv.width = w; cv.height = h; try { cv.getContext("2d").drawImage(bmp || img, 0, 0, w, h); } catch (e) {}
+  if (bmp){ try { bmp.close(); } catch (e) {} }
+  if (!canvasOk(cv)){ if (!img){ try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); } } cv.width = 1; cv.height = 1; cv = img; } // canvas が作れないほどメモリが少ないときは、画像のまま使う
+  if (!img) img = {src: URL.createObjectURL(file)};
+  await yieldUI();
   // 写真はすぐ画面に出す。段の区切り（AIに聞く・数秒）はそのあとで（2026-12-20）
   const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: myShelf, no: photos.filter(x => x.shelf === myShelf).length + 1, url: img.src, w, h, cv, books: [], tiles: [], tiling: true, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: false, model: shelfModel(myShelf)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
   photos.push(p); cur = p; if (viewShelf !== myShelf) { viewShelf = null; list_reset(); } paintShelfBar(); renderAll();
+  await yieldUI();
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
   p.tiles = tiles; p.tiling = false; p.banded = tiles.some(t => t.band);
   if (!photos.includes(p)) return; // 区切っている間に消された
@@ -1301,6 +1311,7 @@ function stageFor(p, many){
   el.style.aspectRatio = p.w + " / " + p.h; // 写真がまだ読み込めていなくても場所を取っておく
   el.querySelector(".stlabel").textContent = photoLabel(p); el.querySelector(".stlabel").hidden = !many;
   const img = el.querySelector("img"), svg = el.querySelector("svg");
+  img.decoding = "async"; // 大きい写真の表示で画面を止めない
   if (!p.url){ if (img.getAttribute("src")) img.removeAttribute("src"); img.dataset.src = ""; }
   else if (img.dataset.src !== p.url){ img.src = p.url; img.dataset.src = p.url; }
   svg.setAttribute("viewBox", "0 0 " + p.w + " " + p.h); positions(p);
