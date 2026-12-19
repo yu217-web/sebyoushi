@@ -111,6 +111,23 @@
   .conds{font-size:12px;color:var(--muted);margin-top:4px}
   .gtabs{display:flex;gap:6px;margin-top:8px} .gtabs button{flex:1;padding:6px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px} .gtabs button.on{background:var(--keepa);color:#fff;border-color:var(--keepa)}
   .graph{cursor:zoom-in}
+  #rview{position:fixed;inset:0;background:var(--bg,#fff);z-index:31;display:none;flex-direction:column}
+  #rview.on{display:flex}
+  .rvhead{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line,#ddd)}
+  .rvhead b{flex:1;font-size:15px}
+  #rvTally{font-size:13px}
+  .rvnote{font-size:12px;opacity:.75;padding:6px 12px}
+  #rvList{overflow-y:auto;flex:1;padding:0 10px 40px}
+  .rvrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line,#eee)}
+  .rvimg{flex:0 0 auto;min-width:40px;text-align:center}
+  .rvimg canvas{max-height:260px;max-width:120px;border:1px solid var(--line,#ddd);border-radius:4px}
+  .rvtx{flex:1;font-size:13px;line-height:1.5;word-break:break-all}
+  .rvtx .rt{font-size:15px;font-weight:700}
+  .rvtx small{display:block;opacity:.7}
+  .rvbtn{display:flex;gap:6px;margin-top:6px}
+  .rvbtn button{padding:6px 14px;border-radius:8px;border:1px solid var(--line,#ccc);background:none;font-size:15px}
+  .rvbtn button.on.ok{background:#d8f5dd;border-color:#3a3}
+  .rvbtn button.on.ng{background:#fde0e0;border-color:#c33}
   #gview{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:30;padding:8px}
   #gview .gvin{background:#fff;border-radius:12px;padding:10px;width:100%;max-width:1000px}
   #gview .gvhead{display:flex;gap:8px;align-items:center;margin-bottom:8px} #gview .gvhead span{flex:1} #gview .gvhead .gtabs{margin:0}
@@ -205,6 +222,7 @@
   </div>
   <div id="pager" hidden></div>
   <div id="list"><div class="empty">棚を撮影すると、利益が出る本がここに出ます。</div></div>
+  <button class="ghost" id="readChk" hidden style="margin-top:14px">🔍 この棚のAIの読み取りを1冊ずつ見る</button>
   <button class="ghost danger" id="delShelf" hidden style="margin-top:14px">🗑 この棚の写真と結果を消す</button>
 </main>
 
@@ -233,6 +251,7 @@
 <div id="live"><div class="lvwrap"><video id="liveV" playsinline muted autoplay></video><div class="guide"></div><div class="lvmsg" id="liveMsg">バーコードを白い枠の中に、赤い線に合わせて写してください</div></div>
   <div class="lvbtns"><button id="liveShot">読めない時：今の画面で読む</button><button id="livePhoto">📷 写真で撮る</button><button id="liveClose">✕ やめる</button></div></div>
 <div id="bookSheet"><div class="bsin"><div class="bshead"><button id="bsList">一覧のこの本へ</button><button id="bsClose">✕ 閉じる</button></div><div id="bsBody"></div></div></div>
+<div id="rview"><div class="rvhead"><b id="rvTitle"></b><span id="rvTally"></span><button id="rvClose">✕ 閉じる</button></div><div class="rvnote">左が写真から切り出した背表紙、右がAIの読み取りです。合っていれば○、違えば×を押すと、上に数が出ます。</div><div id="rvList"></div></div>
 <div id="gview"><div class="gvin"><div class="gvhead"><span id="gvTabs"></span><button id="gvClose">✕ 閉じる</button></div><img id="gvImg" alt="Keepaグラフ"><div class="gvnote" id="gvNote"></div></div></div>
 <div id="settings"><div class="sheet">
   <button id="xSettings" class="xbtn" aria-label="閉じる">✕</button>
@@ -1301,6 +1320,7 @@ function list_reset(){ const l = $("#list"); l._order = null; l._key = null; }
 function paintPager(){
   const pg = $("#pager"), on = filter === "shelf";
   const ds = $("#delShelf"), dv = curViewShelf(), dn = photos.filter(p => p.shelf === dv).length;
+  const rc = $("#readChk"); rc.hidden = !(on && dn); if (!rc.hidden) rc.onclick = () => openReadCheck(dv);
   ds.hidden = !(on && dn); if (!ds.hidden){ const t = "🗑 「" + shelfName(dv) + "」の写真" + dn + "枚と結果を消す"; if (ds.textContent !== t) ds.textContent = t; ds.onclick = () => deleteShelf(dv); }
   pg.hidden = !on; if (!on) return;
   const ss = shelfList(), v = curViewShelf(), i = ss.indexOf(v);
@@ -1358,6 +1378,35 @@ function paintList(){
   if (grouped && busy){ list._wait = list._wait || Object.assign(document.createElement("div"), {className: "empty", innerHTML: '<span class="spinner"></span>まだ読み取り・検索中の写真があります'}); want.push(list._wait); }
   [...list.children].forEach(c => { if (!want.includes(c)) c.remove(); });
   want.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null); });
+}
+/* AIの読み取り確認（2026-12-19）：棚の本を1冊ずつ、写真から切り出した背表紙と、AIが読んだ書名・著者などを並べて見せる */
+const readMarks = {}; // 本のid → "ok" / "ng"（この画面で押した印。保存はしない）
+function openReadCheck(n){
+  const v = $("#rview"), list = $("#rvList");
+  const ps = photos.filter(p => p.shelf === n).sort((a, b) => a.no - b.no);
+  const books = [];
+  ps.forEach(p => p.books.slice().sort((a, b) => (a.row || 99) - (b.row || 99) || (a.idx || 0) - (b.idx || 0)).forEach(b => books.push(b)));
+  $("#rvTitle").textContent = "「" + shelfName(n) + "」 " + books.length + "冊（" + (modelOf(ps[0] || {shelf: n}) === "accurate" ? "Sonnet" : "Haiku") + "）";
+  const tally = () => { const ids = books.map(b => b.id), ok = ids.filter(i => readMarks[i] === "ok").length, ng = ids.filter(i => readMarks[i] === "ng").length;
+    $("#rvTally").textContent = (ok + ng) ? "○" + ok + " ×" + ng + "（正しさ " + Math.round(ok / (ok + ng) * 100) + "%）" : ""; };
+  list.innerHTML = books.map((b, i) => '<div class="rvrow" data-i="' + i + '"><div class="rvimg"><canvas></canvas></div><div class="rvtx">' +
+    '<small>' + esc(photoLabel(b.photo)) + (b.row && b.row < 99 ? "・" + b.row + "段目・左から" + b.idx + "冊目" : "") + '</small>' +
+    '<div class="rt">' + esc(b.t || "（読めず）") + '</div>' +
+    (b.v ? '<small>巻・版：' + esc(b.v) + '</small>' : "") + (b.a ? '<small>著者：' + esc(b.a) + '</small>' : "") + (b.p ? '<small>出版社：' + esc(b.p) + '</small>' : "") +
+    '<small>Amazon：' + esc(b.title || (b.status === "notfound" ? "見つからず" : "—")) + '</small>' +
+    '<div class="rvbtn"><button class="ok' + (readMarks[b.id] === "ok" ? " on" : "") + '">○</button><button class="ng' + (readMarks[b.id] === "ng" ? " on" : "") + '">×</button></div></div></div>').join("") || '<div class="note">この棚には本がありません。</div>';
+  const draw = row => { const b = books[+row.dataset.i], cv = row.querySelector("canvas"); if (row._drawn) return; row._drawn = true;
+    if (!b.box || !b.photo.cv){ cv.replaceWith(Object.assign(document.createElement("small"), {textContent: "画像なし"})); return; }
+    const pad = 6, x = Math.max(0, b.box.x1 - pad), y = Math.max(0, b.box.y1 - pad), w = Math.min(b.photo.w - x, b.box.x2 - b.box.x1 + pad * 2), h = Math.min(b.photo.h - y, b.box.y2 - b.box.y1 + pad * 2);
+    const sc = Math.min(2, 520 / h, 240 / w); cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc));
+    try { drawPart(cv.getContext("2d"), b.photo, x, y, w, h, 0, 0, cv.width, cv.height); } catch (e) {}
+    cv.style.width = cv.width / 2 + "px"; cv.style.height = cv.height / 2 + "px"; };
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting){ draw(e.target); io.unobserve(e.target); } }), {root: list, rootMargin: "400px"});
+  list.querySelectorAll(".rvrow").forEach(r => { io.observe(r); const b = books[+r.dataset.i];
+    r.querySelectorAll(".rvbtn button").forEach(btn => btn.onclick = () => { const k = btn.classList.contains("ok") ? "ok" : "ng"; readMarks[b.id] = readMarks[b.id] === k ? undefined : k;
+      r.querySelectorAll(".rvbtn button").forEach(x => x.classList.toggle("on", readMarks[b.id] === (x.classList.contains("ok") ? "ok" : "ng"))); tally(); }); });
+  tally(); list.scrollTop = 0; v.classList.add("on");
+  $("#rvClose").onclick = () => { v.classList.remove("on"); io.disconnect(); list.innerHTML = ""; };
 }
 function makeCard(b){
   const el = document.createElement("div"); el.className = "card";
