@@ -124,6 +124,8 @@
   .rvtx{flex:1;font-size:13px;line-height:1.5;word-break:break-all}
   .rvtx .rt{font-size:15px;font-weight:700}
   .rvtx small{display:block;opacity:.7}
+  .rvamz{display:flex;gap:6px;align-items:center;margin-top:4px}
+  .rvamz img{width:34px;height:auto;border:1px solid var(--line,#ddd)}
   .rvbtn{display:flex;gap:6px;margin-top:6px}
   .rvbtn button{padding:6px 14px;border-radius:8px;border:1px solid var(--line,#ccc);background:none;font-size:15px}
   .rvbtn button.on.ok{background:#d8f5dd;border-color:#3a3}
@@ -223,6 +225,7 @@
   <div id="pager" hidden></div>
   <div id="list"><div class="empty">棚を撮影すると、利益が出る本がここに出ます。</div></div>
   <button class="ghost" id="readChk" hidden style="margin-top:14px">🔍 この棚のAIの読み取りを1冊ずつ見る</button>
+  <button class="ghost" id="testChk" style="margin-top:8px">🧪 ズレ対策のテストで調べた本を確認する</button>
   <button class="ghost danger" id="delShelf" hidden style="margin-top:14px">🗑 この棚の写真と結果を消す</button>
 </main>
 
@@ -982,7 +985,7 @@ async function relookPrices(p, books){
 async function lookup(p, books){
   try {
     const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
-    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; Object.assign(b, r); if (r.asin && r.genre === undefined) fillGenresSoon(); // 記憶から出した本でジャンルがないときは、あとでまとめて取る
+    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; delete b.numVar; Object.assign(b, r); if (r.asin && r.genre === undefined) fillGenresSoon(); // 記憶から出した本でジャンルがないときは、あとでまとめて取る
       if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
     queuePrice(books.filter(b => b.status === "pricing"));
     books.forEach(b => { if (!b.costManual && b.asin) b.cost = autoCost(b); });
@@ -1320,6 +1323,7 @@ function list_reset(){ const l = $("#list"); l._order = null; l._key = null; }
 function paintPager(){
   const pg = $("#pager"), on = filter === "shelf";
   const ds = $("#delShelf"), dv = curViewShelf(), dn = photos.filter(p => p.shelf === dv).length;
+  $("#testChk").onclick = openTestCheck;
   const rc = $("#readChk"); rc.hidden = !(on && dn); if (!rc.hidden) rc.onclick = () => openReadCheck(dv);
   ds.hidden = !(on && dn); if (!ds.hidden){ const t = "🗑 「" + shelfName(dv) + "」の写真" + dn + "枚と結果を消す"; if (ds.textContent !== t) ds.textContent = t; ds.onclick = () => deleteShelf(dv); }
   pg.hidden = !on; if (!on) return;
@@ -1379,30 +1383,43 @@ function paintList(){
   [...list.children].forEach(c => { if (!want.includes(c)) c.remove(); });
   want.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null); });
 }
-/* AIの読み取り確認（2026-12-19）：棚の本を1冊ずつ、写真から切り出した背表紙と、AIが読んだ書名・著者などを並べて見せる */
+/* AIの読み取り確認（2026-12-19）：本を1冊ずつ、写真から切り出した背表紙と、AIが読んだ書名・著者など、Amazonで決まった本を並べて見せる */
 const readMarks = {}; // 本のid → "ok" / "ng"（この画面で押した印。保存はしない）
 function openReadCheck(n){
-  const v = $("#rview"), list = $("#rvList");
   const ps = photos.filter(p => p.shelf === n).sort((a, b) => a.no - b.no);
-  const books = [];
-  ps.forEach(p => p.books.slice().sort((a, b) => (a.row || 99) - (b.row || 99) || (a.idx || 0) - (b.idx || 0)).forEach(b => books.push(b)));
-  $("#rvTitle").textContent = "「" + shelfName(n) + "」 " + books.length + "冊（" + (modelOf(ps[0] || {shelf: n}) === "accurate" ? "Sonnet" : "Haiku") + "）";
-  const tally = () => { const ids = books.map(b => b.id), ok = ids.filter(i => readMarks[i] === "ok").length, ng = ids.filter(i => readMarks[i] === "ng").length;
+  const items = [];
+  ps.forEach(p => p.books.slice().sort((a, b) => (a.row || 99) - (b.row || 99) || (a.idx || 0) - (b.idx || 0)).forEach(b => items.push({b, amz: {found: b.status === "done", title: b.title, image: b.image, notfound: b.status === "notfound"}})));
+  showCheck("「" + shelfName(n) + "」 " + items.length + "冊（" + (modelOf(ps[0] || {shelf: n}) === "accurate" ? "Sonnet" : "Haiku") + "）", items, "左が写真から切り出した背表紙、右がAIの読み取りとAmazonで決まった本です。合っていれば○、違えば×を押すと、上に数が出ます。");
+}
+/* ズレ対策のテスト（サーバーの diagMatch）で調べた本を、新しい判定の結果と一緒に見る */
+async function openTestCheck(){
+  let d; try { d = JSON.parse(await call("getTestMatch")); } catch (e) { showBanner("テスト結果を読めませんでした：" + (e.message || e)); return; }
+  const byId = {}; photos.forEach(p => p.books.forEach(b => byId[b.id] = b));
+  const items = (d.list || []).map(x => ({b: byId[x.id] || {id: "x" + x.id, t: x.t, a: x.a, photo: null}, amz: {found: x.found, title: x.title, image: x.image, cands: x.cands, notfound: !x.found}, tag: x.set === "good" ? "前から合っていた本" : "前はズレていた本", old: x.oldTitle}));
+  showCheck("テストした本 " + items.length + "冊", items, "背表紙の写真と、新しい判定でAmazonから決まった本を見比べてください。正しい本なら○、違う本なら×。「候補だけ」の本は、候補の中に正しい本があれば○です。");
+}
+function showCheck(title, items, note){
+  const v = $("#rview"), list = $("#rvList");
+  $("#rvTitle").textContent = title; v.querySelector(".rvnote").textContent = note;
+  const tally = () => { const ids = items.map(x => x.b.id), ok = ids.filter(i => readMarks[i] === "ok").length, ng = ids.filter(i => readMarks[i] === "ng").length;
     $("#rvTally").textContent = (ok + ng) ? "○" + ok + " ×" + ng + "（正しさ " + Math.round(ok / (ok + ng) * 100) + "%）" : ""; };
-  list.innerHTML = books.map((b, i) => '<div class="rvrow" data-i="' + i + '"><div class="rvimg"><canvas></canvas></div><div class="rvtx">' +
-    '<small>' + esc(photoLabel(b.photo)) + (b.row && b.row < 99 ? "・" + b.row + "段目・左から" + b.idx + "冊目" : "") + '</small>' +
+  const amzHtml = a => a.found ? '<div class="rvamz">' + (a.image ? '<img src="' + esc(a.image) + '" alt="">' : "") + '<span>Amazon：' + esc(a.title || "—") + '</span></div>'
+    : (a.cands && a.cands.length ? '<small>Amazon：自信がないので候補だけ</small>' + a.cands.map(c => '<div class="rvamz">' + (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>候補：' + esc(c.title) + '</span></div>').join("")
+    : '<small>Amazon：' + (a.notfound ? "見つからず" : "—") + '</small>');
+  list.innerHTML = items.map((x, i) => { const b = x.b; return '<div class="rvrow" data-i="' + i + '"><div class="rvimg"><canvas></canvas></div><div class="rvtx">' +
+    '<small>' + (x.tag ? esc(x.tag) + "・" : "") + (b.photo ? esc(photoLabel(b.photo)) + (b.row && b.row < 99 ? "・" + b.row + "段目・左から" + b.idx + "冊目" : "") : "") + '</small>' +
     '<div class="rt">' + esc(b.t || "（読めず）") + '</div>' +
     (b.v ? '<small>巻・版：' + esc(b.v) + '</small>' : "") + (b.a ? '<small>著者：' + esc(b.a) + '</small>' : "") + (b.p ? '<small>出版社：' + esc(b.p) + '</small>' : "") +
-    '<small>Amazon：' + esc(b.title || (b.status === "notfound" ? "見つからず" : "—")) + '</small>' +
-    '<div class="rvbtn"><button class="ok' + (readMarks[b.id] === "ok" ? " on" : "") + '">○</button><button class="ng' + (readMarks[b.id] === "ng" ? " on" : "") + '">×</button></div></div></div>').join("") || '<div class="note">この棚には本がありません。</div>';
-  const draw = row => { const b = books[+row.dataset.i], cv = row.querySelector("canvas"); if (row._drawn) return; row._drawn = true;
-    if (!b.box || !b.photo.cv){ cv.replaceWith(Object.assign(document.createElement("small"), {textContent: "画像なし"})); return; }
+    amzHtml(x.amz) + (x.old && x.old !== x.amz.title ? '<small>（前の判定：' + esc(x.old) + '）</small>' : "") +
+    '<div class="rvbtn"><button class="ok' + (readMarks[b.id] === "ok" ? " on" : "") + '">○</button><button class="ng' + (readMarks[b.id] === "ng" ? " on" : "") + '">×</button></div></div></div>'; }).join("") || '<div class="note">本がありません。</div>';
+  const draw = row => { const b = items[+row.dataset.i].b, cv = row.querySelector("canvas"); if (row._drawn) return; row._drawn = true;
+    if (!b.box || !b.photo || !b.photo.cv){ cv.replaceWith(Object.assign(document.createElement("small"), {textContent: "画像なし"})); return; }
     const pad = 6, x = Math.max(0, b.box.x1 - pad), y = Math.max(0, b.box.y1 - pad), w = Math.min(b.photo.w - x, b.box.x2 - b.box.x1 + pad * 2), h = Math.min(b.photo.h - y, b.box.y2 - b.box.y1 + pad * 2);
     const sc = Math.min(2, 520 / h, 240 / w); cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc));
     try { drawPart(cv.getContext("2d"), b.photo, x, y, w, h, 0, 0, cv.width, cv.height); } catch (e) {}
     cv.style.width = cv.width / 2 + "px"; cv.style.height = cv.height / 2 + "px"; };
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting){ draw(e.target); io.unobserve(e.target); } }), {root: list, rootMargin: "400px"});
-  list.querySelectorAll(".rvrow").forEach(r => { io.observe(r); const b = books[+r.dataset.i];
+  list.querySelectorAll(".rvrow").forEach(r => { io.observe(r); const b = items[+r.dataset.i].b;
     r.querySelectorAll(".rvbtn button").forEach(btn => btn.onclick = () => { const k = btn.classList.contains("ok") ? "ok" : "ng"; readMarks[b.id] = readMarks[b.id] === k ? undefined : k;
       r.querySelectorAll(".rvbtn button").forEach(x => x.classList.toggle("on", readMarks[b.id] === (x.classList.contains("ok") ? "ok" : "ng"))); tally(); }); });
   tally(); list.scrollTop = 0; v.classList.add("on");
@@ -1439,7 +1456,7 @@ function updateCard(b){
   const bindSplit = () => { const sp = el._body.querySelector(".split"); if (sp) sp.onclick = () => splitReread(b); };
   if (b.status !== "done"){
     // 自信がなくて決めなかった本は、似た本を候補として出す。タップするとその本で価格を調べる（2026-12-19）
-    const nfCands = b.status === "notfound" && b.cands && b.cands.length ? '<div class="cands"><div class="candq">似た本はありますが、背表紙と合うか自信がありません。この中にあればタップしてください。</div>' +
+    const nfCands = b.status === "notfound" && b.cands && b.cands.length ? '<div class="cands"><div class="candq">' + (b.numVar ? "背表紙の数字（巻・号）が読めませんでした。数字だけが違う本を出しています。合うものをタップしてください。" : "似た本はありますが、背表紙と合うか自信がありません。この中にあればタップしてください。") + '</div>' +
       b.cands.map((c, i) => '<button class="cand" data-i="' + i + '">' + (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small></span></button>").join("") + "</div>" : "";
     el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" + nfCands +
       '<input class="q" value="' + esc([b.t,b.v].filter(Boolean).join(" ")) + '"><div class="btns"><button class="re">再検索</button></div>';
