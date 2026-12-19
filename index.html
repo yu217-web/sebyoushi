@@ -186,6 +186,8 @@
   .box.newlow{background:#fff3e0;border:2px solid #f57c00} .box.newlow span{color:#e65100;font-weight:700} .box.newlow b{color:#e65100}
   .cand .cpr{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-top:2px} .cand .cpr.good{color:#1b8a3a;font-weight:700}
   .buyToday{background:#eef7f0;border:1px solid #b9dcc3;border-radius:12px;padding:10px 12px;margin-bottom:12px} .bsT{font-weight:700;font-size:14px;margin-bottom:6px} .bsRow{display:flex;gap:8px} .bsRow>div{flex:1} .bsRow span{display:block;font-size:11px;color:var(--muted)} .bsRow b{font-size:18px} .bsRow b.plus{color:#1b8a3a} .bsRow b.minus{color:#c62828}
+  .autonext{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin:6px 2px 0} .autonext input{width:18px;height:18px}
+  .costoff{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:-2px 0 6px;font-size:12px;color:var(--muted)} .costoff button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:4px 9px;font-size:13px} .costoff button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
   #settings .sheet{position:relative} .xbtn{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:#fff;color:#555;font-size:15px;line-height:1;padding:0;z-index:2} #settings .buyToday{margin-right:30px}
 </style>
 </head>
@@ -197,6 +199,7 @@
     <div class="shelfnow"><span class="note">いま撮っている棚</span><b id="shelfNow">棚1</b><small id="shelfCount">写真0枚</small></div>
     <button id="nextShelf">次の棚へ ▶</button>
   </div>
+  <label class="autonext"><input type="checkbox" id="autoNext"> 1枚撮るごとに自動で次の棚へ進む</label>
   <div class="seg" id="shelfModel" style="margin:6px 0 0"><button data-v="quick">この棚 Haiku（速い）</button><button data-v="accurate">この棚 Sonnet（精度）</button></div>
   <label class="shoot" for="cam">📷 撮影</label>
   <input id="cam" type="file" accept="image/*" capture="environment" hidden>
@@ -390,7 +393,7 @@ function showPair(ng){
   };
 }
 
-let S = {grid:"3x2", model:"quick", reread:true, cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
+let S = {grid:"3x2", model:"quick", reread:true, autoNext:false, cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
 // 設定はスマホにも控えておく（サーバーから読めなかったときに基本の値に戻ってしまわないように）
 try { const ls = JSON.parse(localStorage.getItem("bbs_settings") || "null"); if (ls) S = Object.assign(S, ls); } catch (e) {}
 const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.stringify(S)); } catch (e) {} };
@@ -417,7 +420,9 @@ function paintShelfBar(){
   $("#shelfNow").textContent = shelfName(shelfNo) + " ✎";
   $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚"; paintShelfModel();
   $("#prevShelf").disabled = shelfNo <= 1;
+  $("#autoNext").checked = !!S.autoNext;
 }
+$("#autoNext").onchange = e => { S.autoNext = e.target.checked; S._at = Date.now(); keepSettings(); };
 $("#nextShelf").onclick = () => {
   if (!photos.some(p => p.shelf === shelfNo)) return; // 空の棚は飛ばさない
   shelfNo++; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0);
@@ -786,6 +791,9 @@ const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onlo
 
 async function addPhoto(file){
   await restored;
+  // 撮った棚の番号はここで決める。「1枚ごとに次の棚へ」がオンなら、すぐ次の棚に進めておく（2026-12-20）
+  const myShelf = shelfNo;
+  if (S.autoNext){ shelfNo++; if (shelfModels[myShelf] && !shelfModels[shelfNo]){ shelfModels[shelfNo] = shelfModels[myShelf]; saveShelfModels(); } paintShelfBar(); saveSoon(); }
   halted = false; hideBanner();
   let img; try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); }
   const sc = Math.min(1, 3600 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -793,8 +801,8 @@ async function addPhoto(file){
   let cv = document.createElement("canvas"); cv.width = w; cv.height = h; try { cv.getContext("2d").drawImage(img, 0, 0, w, h); } catch (e) {}
   if (!canvasOk(cv)){ cv.width = 1; cv.height = 1; cv = img; } // canvas が作れないほどメモリが少ないときは、画像のまま使う
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
-  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: shelfNo, no: photos.filter(x => x.shelf === shelfNo).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band), model: shelfModel(shelfNo)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
-  photos.push(p); cur = p; if (viewShelf !== shelfNo) { viewShelf = null; list_reset(); } paintShelfBar();
+  const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: myShelf, no: photos.filter(x => x.shelf === myShelf).length + 1, url: img.src, w, h, cv, books: [], tiles, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: tiles.some(t => t.band), model: shelfModel(shelfNo)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
+  photos.push(p); cur = p; if (viewShelf !== myShelf) { viewShelf = null; list_reset(); } paintShelfBar();
   await savePhotoImage(p);
   tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
   pump(); renderAll(); warnLowCredit();
@@ -1525,6 +1533,7 @@ function updateCard(b){
     '<div class="box"><span>中古（可以外の最安）</span><b>' + yen(b.priceUsedNoAcc) + '</b></div>' + (newIsCheapest(b) ? '<div class="box newlow"><span>新品（最安）</span><b>' : '<div class="box"><span>新品</span><b>') + yen(b.priceNew) + "</b></div></div>" +
     '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + "</div>" +
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
+    '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
     (hit ? gTabs() + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '" src="' + keepaGraph(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
@@ -1540,7 +1549,13 @@ function updateCard(b){
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
   ci.onfocus = () => ci.select();
-  ci.onchange = () => { b.cost = ci.value === "" ? 0 : Number(ci.value); b.costManual = true; b.pinned = true; saveSoon(); renderAll(); };
+  ci.onchange = () => { b.cost = ci.value === "" ? 0 : Number(ci.value); b.costManual = true; b.pinned = true; delete b.costOff; delete b.costBase; saveSoon(); renderAll(); };
+  // 仕入れ値の割引（セールの○%引き）。値札の値段（割引前）を覚えておき、同じボタンをもう一度押すと元に戻す（2026-12-20）
+  el._body.querySelectorAll(".costoff button").forEach(btn => btn.onclick = () => {
+    const v = +btn.dataset.off, base = b.costOff ? b.costBase : (b.cost || 0);
+    if (b.costOff === v){ b.cost = base; delete b.costOff; delete b.costBase; }
+    else { b.costBase = base; b.costOff = v; b.cost = Math.round(base * (100 - v) / 100); }
+    b.costManual = true; b.pinned = true; saveSoon(); renderAll(); });
   const si = el._body.querySelector(".cost .si");
   si.onfocus = () => si.select();
   si.onchange = () => { const v = Number(si.value); if (si.value === "" || !(v > 0)) delete b.sell; else b.sell = Math.round(v); b.pinned = true; saveSoon(); updateCard(b); renderAll(); };
@@ -1554,7 +1569,7 @@ function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curVi
   if (to === "viewer") $("#viewer").scrollIntoView({behavior:"smooth", block:"start"}); }
 /* 写真でタップした本は、一覧をスクロールせずに、その本のカードを下から出して見せる（必ずその本が出る） */
 let sheetBook = null, sheetSig = "";
-const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, markOf(b), !!b.rereading, !!b.reread, b.t]);
+const bookSig = b => JSON.stringify([b.status, b.asin, b.title, b.priceUsedNoAcc, b.priceUsed, b.priceNew, b.fees, b.cost, b.sell, b.chosen, b.verified, b.cands && b.cands.map(c => c.pv == null ? 0 : sellPrice(c)).join(), b.error, markOf(b), b.costOff || 0, !!b.rereading, !!b.reread, b.t]);
 function paintSheet(force){
   if (!sheetBook) return;
   const body = $("#bsBody");
