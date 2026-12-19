@@ -285,6 +285,9 @@
     <div class="note">キーはGoogleのサーバーにだけ保存します。この画面には表示しません。グラフを押して大きく開いたときに、1枚1トークン使います。</div></div>
   <div class="field"><label>読み取りAI</label>
     <div class="seg" id="modelSeg"><button data-v="quick">安い・速い（Haiku）</button><button data-v="accurate">精度重視（Sonnet）</button></div></div>
+  <div class="field"><label>自信がない本をSonnetで読み直す</label>
+    <div class="seg" id="rrSeg"><button data-v="true">する</button><button data-v="false">しない</button></div>
+    <div class="note">Amazonで決めきれなかった本だけ、背表紙を切り出してSonnetでもう一度読みます（1冊2〜3円）。ほかの本の検索が空いたときに後から進めるので、ヒットが出るのは遅くなりません。</div></div>
   <div class="field"><label>写真の区切り方</label>
     <div class="seg" id="gridSeg"><button data-v="2x2">4分割</button><button data-v="3x2">6分割</button><button data-v="3x3">9分割</button></div>
     <div class="note">細かいほど小さい文字も読めますが、時間と料金が増えます。</div></div>
@@ -387,7 +390,7 @@ function showPair(ng){
   };
 }
 
-let S = {grid:"3x2", model:"quick", cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
+let S = {grid:"3x2", model:"quick", reread:true, cost:800, inbound:40, profit:700, rank:3000000, excludeAcceptable:true, noSellerHit:true};
 // 設定はスマホにも控えておく（サーバーから読めなかったときに基本の値に戻ってしまわないように）
 try { const ls = JSON.parse(localStorage.getItem("bbs_settings") || "null"); if (ls) S = Object.assign(S, ls); } catch (e) {}
 const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.stringify(S)); } catch (e) {} };
@@ -468,7 +471,7 @@ function bindSeg(id, key, conv){
 }
 const str = v => v, bool = v => v === "true";
 function paintSettings(){ ["#accSeg","#noSellerSeg","#modelSeg","#gridSeg"].forEach(id => $(id)._paint()); }
-bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#gridSeg","grid",str);
+bindSeg("#accSeg","excludeAcceptable",bool); bindSeg("#noSellerSeg","noSellerHit",bool); bindSeg("#modelSeg","model",str); bindSeg("#rrSeg","reread",bool); bindSeg("#gridSeg","grid",str);
 $("#openSettings").onclick = () => { paintBuyStats(); paintKeepaKey(); $("#fProfit").value=S.profit; $("#fRank").value=S.rank; $("#fCost").value=S.cost; paintSettings(); $("#settings").classList.add("open"); };
 $("#xSettings").onclick = () => $("#closeSettings").click();
 $("#closeSettings").onclick = async () => {
@@ -881,6 +884,8 @@ function pump(){
   dropGone();
   while (!halted && !noCredit && readRun < (probing ? 1 : 14) && readQ.length){ const j = takeFirst(readQ); readRun++; j().finally(() => { readRun--; pump(); }); }
   while (!halted && lookRun < 3 && lookQ.length){ const j = takeFirst(lookQ); lookRun++; j().finally(() => { lookRun--; pump(); }); }
+  while (!halted && lookRun < 3 && !lookQ.length && rrLookQ.length){ const j = rrLookQ.shift(); lookRun++; j().finally(() => { lookRun--; pump(); }); }
+  if (rrQ.length) pumpReread();
 }
 
 async function readTile(p, t){
@@ -985,10 +990,11 @@ async function relookPrices(p, books){
 /* ---------- 自信がない本だけ、Sonnetで背表紙を読み直す（2026-12-19） ----------
  * Amazonで決めきれなかった本（見つからず・候補だけ）の背表紙を写真から切り出して、Sonnetにもう一度読ませる。
  * 読みが変わったら、その読みでもう一度Amazonを探す。1冊2〜3円。1冊につき1回だけ。 */
-const rrQ = []; let rrRun = 0;
+const rrQ = [], rrLookQ = []; let rrRun = 0;
 const needsReread = b => b.status === "notfound" && !b.tooShort && !b._rr && !b._manual && b.box && b.photo && b.photo.cv && S.reread !== false;
 function queueReread(b){ b._rr = true; rrQ.push(b); pumpReread(); }
-function pumpReread(){ while (!halted && rrRun < 2 && rrQ.length){ const b = rrQ.shift(); if (!photos.includes(b.photo)) continue; rrRun++; doReread(b).finally(() => { rrRun--; pumpReread(); }); } }
+// 読み直しは、ほかの本の検索が空いているときだけ進める
+function pumpReread(){ while (!halted && rrRun < 2 && rrQ.length && lookQ.length < 3){ const b = rrQ.shift(); if (!photos.includes(b.photo)) continue; rrRun++; doReread(b).finally(() => { rrRun--; pumpReread(); }); } }
 async function doReread(b){
   const p = b.photo; let b64;
   try {
@@ -1008,7 +1014,7 @@ async function doReread(b){
   b.reread = {t: b.t, a: b.a, p: b.pub, v: b.v}; // 前の読み（カードに出す）
   b.t = r.t; b.v = r.v; if (r.a) b.a = r.a; if (r.p) b.pub = r.p; b.k = r.k || "";
   b.status = "looking"; p.pendingLook++; p.t1 = null;
-  lookQ.push(tag(p, () => lookup(p, [b]))); renderAll(); pump(); saveSoon();
+  rrLookQ.push(() => lookup(p, [b])); renderAll(); pump(); saveSoon(); // 読み直した本の検索は、ほかの本の検索が全部終わってから
 }
 
 async function lookup(p, books){
