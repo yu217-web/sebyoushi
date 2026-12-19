@@ -683,6 +683,8 @@ const restored = (async () => {
         if (b.status === "done" && !b._rs3 && !b.chosen && !b.verified && !b._manual && b.asin && titleMatch(b.t, b.title) < 0.4){ b._rs3 = true; b.status = "looking"; delete b._retried; delete b._rs2; } });
       // Amazonの書名に「続編・下巻・改訂版」などがある本は、ほかの巻・版も候補に出すために1回だけ調べ直す（2026-12-17）
       p.books.forEach(b => { if (b.status === "done" && !b._rsV && !b.variant && !b.chosen && !b.verified && !b._manual && b.asin && hasVariantWord(b.title)){ b._rsV = true; b.status = "looking"; delete b._retried; } });
+      p.books.forEach(b => { // 読み直しで隣の本を読んでしまった本を、前の読みに戻して探し直す（2026-12-20・1回だけ）
+        if (b.reread && !b._rrFix && rrN(b.reread.t).length >= 4 && rrSim([b.reread.t, b.reread.v].join(" "), [b.t, b.v, b.k].join(" ")) < 0.3){ b._rrFix = true; b.rrSkip = b.t; b.t = b.reread.t; b.a = b.reread.a; b.pub = b.reread.p; b.v = b.reread.v; delete b.k; delete b.reread; b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
       const waiting = p.books.filter(b => b.status === "looking");
       for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(tag(p, () => lookup(p, part))); resumed++; }
@@ -1011,6 +1013,8 @@ async function relookPrices(p, books){
 /* ---------- 自信がない本だけ、Sonnetで背表紙を読み直す（2026-12-19） ----------
  * Amazonで決めきれなかった本（見つからず・候補だけ）の背表紙を写真から切り出して、Sonnetにもう一度読ませる。
  * 読みが変わったら、その読みでもう一度Amazonを探す。1冊2〜3円。1冊につき1回だけ。 */
+const rrN = s => String(s || "").normalize("NFKC").replace(/[\s　・:：\-ー－()（）「」『』【】]/g, "").toLowerCase();
+const rrSim = (a, c) => { const g2 = x => { const t = rrN(x), g = new Set(); for (let i = 0; i < t.length - 1; i++) g.add(t.slice(i, i + 2)); return g; }; const A = g2(a), C = g2(c); if (!A.size || !C.size) return 0; let h = 0; A.forEach(x => { if (C.has(x)) h++; }); return h / Math.min(A.size, C.size); };
 const rrQ = [], rrLookQ = []; let rrRun = 0;
 const needsReread = b => b.status === "notfound" && !b.tooShort && !b._rr && !b._manual && b.box && b.photo && b.photo.cv && S.reread !== false;
 function queueReread(b){ b._rr = true; rrQ.push(b); pumpReread(); }
@@ -1032,6 +1036,8 @@ async function doReread(b){
   const n = s => String(s || "").normalize("NFKC").replace(/[\s　・:：\-ー－()（）「」『』【】]/g, "").toLowerCase();
   const changed = n(r.t) !== n(b.t) || n(r.v) !== n(b.v) || (r.k && !b.k) || (r.p && n(r.p) !== n(b.pub)) || (r.a && n(r.a) !== n(b.a));
   if (!changed){ renderAll(); return; }
+  // 読み直しが前の読みとまったく違う → 切り出しの位置がずれて隣の本を読んだ可能性が高いので使わない（2026-12-20）
+  if (n(b.t).length >= 4 && rrSim([b.t, b.v].join(" "), [r.t, r.v, r.k].join(" ")) < 0.3){ b.rrSkip = r.t; renderAll(); return; }
   b.reread = {t: b.t, a: b.a, p: b.pub, v: b.v}; // 前の読み（カードに出す）
   b.t = r.t; b.v = r.v; if (r.a) b.a = r.a; if (r.p) b.pub = r.p; b.k = r.k || "";
   b.status = "looking"; p.pendingLook++; p.t1 = null;
