@@ -111,6 +111,7 @@
   .conds{font-size:12px;color:var(--muted);margin-top:4px}
   .gtabs{display:flex;gap:6px;margin-top:8px} .gtabs button{flex:1;padding:6px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px} .gtabs button.on{background:var(--keepa);color:#fff;border-color:var(--keepa)}
   .graph{cursor:zoom-in}
+  .slbtn{display:block;margin:4px auto 0;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:3px 10px;font-size:12px}
   #shelfList{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:32;display:none;align-items:flex-end;justify-content:center}
   #shelfList.on{display:flex}
   #shelfList .slin{background:var(--bg,#fff);width:100%;max-width:640px;max-height:80vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
@@ -205,7 +206,7 @@
   <div class="top"><h1>背表紙サーチ</h1><div class="topbtns"><button class="iconbtn" id="reloadBtn">↻ 更新</button><button class="iconbtn" id="openSettings">⚙ 設定</button></div></div>
   <div class="shelfbar">
     <button id="prevShelf" class="sub">◀ 前の棚</button>
-    <div class="shelfnow"><span class="note">いま撮っている棚</span><b id="shelfNow">棚1</b><small id="shelfCount">写真0枚</small></div>
+    <div class="shelfnow"><span class="note">いま撮っている棚</span><b id="shelfNow">棚1</b><small id="shelfCount">写真0枚</small><button id="shootList" class="slbtn">☰ 一覧から選ぶ</button></div>
     <button id="nextShelf">次の棚へ ▶</button>
   </div>
   <div class="seg" id="shelfModel" style="margin:6px 0 0"><button data-v="quick">この棚 Haiku（速い）</button><button data-v="accurate">この棚 Sonnet（精度）</button></div>
@@ -431,6 +432,7 @@ function paintShelfBar(){
   $("#prevShelf").disabled = shelfNo <= 1;
 }
 $("#slClose").onclick = () => $("#shelfList").classList.remove("on");
+$("#shootList").onclick = () => openShelfList("shoot");
 $("#shelfList").onclick = e => { if (e.target.id === "shelfList") $("#shelfList").classList.remove("on"); };
 $("#nextShelf").onclick = () => {
   if (!photos.some(p => p.shelf === shelfNo)) return; // 空の棚は飛ばさない
@@ -1392,18 +1394,24 @@ function paintPager(){
   }
   $("#pgPrev").disabled = i <= 0; $("#pgNext").disabled = i >= ss.length - 1;
   $("#pgPrev").onclick = () => gotoShelf(ss[i - 1]); $("#pgNext").onclick = () => gotoShelf(ss[i + 1]);
-  $("#pgList").onclick = openShelfList;
+  $("#pgList").onclick = () => openShelfList("view");
 }
 /* 棚の一覧（縦にスクロールして、見たい棚を1回で選ぶ）（2026-12-20） */
-function openShelfList(){
-  const v = $("#shelfList"), box = $("#slItems"), cur = curViewShelf();
+function openShelfList(mode){
+  const shoot = mode === "shoot";
+  const v = $("#shelfList"), box = $("#slItems"), cur = shoot ? shelfNo : curViewShelf();
+  v.querySelector(".slhead b").textContent = shoot ? "撮る棚を選ぶ" : "見る棚を選ぶ";
   box.replaceChildren();
-  shelfList().forEach(n => {
+  const maxP = Math.max(0, ...photos.map(p => p.shelf)), maxN = maxP; // 新しい棚＝写真がある最後の棚の次
+  const list = shoot ? Array.from({length: Math.max(maxP, shelfNo)}, (_, k) => k + 1) : shelfList();
+  if (shoot){ const nb = document.createElement("button"); nb.className = "slrow"; const t = document.createElement("b"); t.textContent = "＋ 新しい棚（" + shelfName(maxN + 1) + "）"; nb.append(t);
+    nb.onclick = () => { v.classList.remove("on"); shelfNo = maxN + 1; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); }; box.append(nb); }
+  list.forEach(n => {
     const busy = photos.some(p => p.shelf === n && !p.t1), np = photos.filter(p => p.shelf === n).length;
     const b = document.createElement("button"); b.className = "slrow" + (n === cur ? " on" : "");
     const nm = document.createElement("b"); nm.textContent = shelfName(n);
     const info = document.createElement("span"); info.textContent = "写真" + np + "枚・ヒット" + hitsOfShelf(n) + (busy ? "・読み取り中" : "");
-    b.append(nm, info); b.onclick = () => { v.classList.remove("on"); gotoShelf(n); };
+    b.append(nm, info); b.onclick = () => { v.classList.remove("on"); if (shoot){ shelfNo = n; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); } else gotoShelf(n); };
     box.append(b);
   });
   v.classList.add("on");
