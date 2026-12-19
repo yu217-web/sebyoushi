@@ -111,6 +111,15 @@
   .conds{font-size:12px;color:var(--muted);margin-top:4px}
   .gtabs{display:flex;gap:6px;margin-top:8px} .gtabs button{flex:1;padding:6px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px} .gtabs button.on{background:var(--keepa);color:#fff;border-color:var(--keepa)}
   .graph{cursor:zoom-in}
+  #shelfList{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:32;display:none;align-items:flex-end;justify-content:center}
+  #shelfList.on{display:flex}
+  #shelfList .slin{background:var(--bg,#fff);width:100%;max-width:640px;max-height:80vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+  #shelfList .slhead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  #shelfList .slhead button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 12px}
+  #slItems{overflow-y:auto;padding:6px 10px 16px}
+  .slrow{display:flex;justify-content:space-between;align-items:center;width:100%;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:12px;margin:6px 0;font-size:15px;text-align:left}
+  .slrow span{font-size:12px;color:var(--muted)}
+  .slrow.on{border-color:var(--green);background:var(--green-soft)}
   #rview{position:fixed;inset:0;background:var(--bg,#fff);z-index:31;display:none;flex-direction:column}
   #rview.on{display:flex}
   .rvhead{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line,#ddd)}
@@ -256,6 +265,7 @@
 <div id="live"><div class="lvwrap"><video id="liveV" playsinline muted autoplay></video><div class="guide"></div><div class="lvmsg" id="liveMsg">バーコードを白い枠の中に、赤い線に合わせて写してください</div></div>
   <div class="lvbtns"><button id="liveShot">読めない時：今の画面で読む</button><button id="livePhoto">📷 写真で撮る</button><button id="liveClose">✕ やめる</button></div></div>
 <div id="bookSheet"><div class="bsin"><div class="bshead"><button id="bsList">一覧のこの本へ</button><button id="bsClose">✕ 閉じる</button></div><div id="bsBody"></div></div></div>
+<div id="shelfList"><div class="slin"><div class="slhead"><b>棚の一覧</b><button id="slClose">✕ 閉じる</button></div><div id="slItems"></div></div></div>
 <div id="rview"><div class="rvhead"><b id="rvTitle"></b><span id="rvTally"></span><button id="rvClose">✕ 閉じる</button></div><div class="rvnote">左が写真から切り出した背表紙、右がAIの読み取りです。合っていれば○、違えば×を押すと、上に数が出ます。</div><div id="rvList"></div></div>
 <div id="gview"><div class="gvin"><div class="gvhead"><span id="gvTabs"></span><button id="gvClose">✕ 閉じる</button></div><img id="gvImg" alt="Keepaグラフ"><div class="gvnote" id="gvNote"></div></div></div>
 <div id="settings"><div class="sheet">
@@ -420,6 +430,8 @@ function paintShelfBar(){
   $("#shelfCount").textContent = "写真" + photos.filter(p => p.shelf === shelfNo).length + "枚"; paintShelfModel();
   $("#prevShelf").disabled = shelfNo <= 1;
 }
+$("#slClose").onclick = () => $("#shelfList").classList.remove("on");
+$("#shelfList").onclick = e => { if (e.target.id === "shelfList") $("#shelfList").classList.remove("on"); };
 $("#nextShelf").onclick = () => {
   if (!photos.some(p => p.shelf === shelfNo)) return; // 空の棚は飛ばさない
   shelfNo++; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0);
@@ -1369,7 +1381,7 @@ function paintPager(){
   const ss = shelfList(), v = curViewShelf(), i = ss.indexOf(v);
   const key = ss.map(n => shelfName(n)).join(",") + "|" + v + "|" + ss.map(n => hitsOfShelf(n)).join(",") + "|" + ss.map(n => photos.some(p => p.shelf === n && !p.t1) ? 1 : 0).join("");
   if (pg._key === key) return; pg._key = key;
-  pg.innerHTML = '<button class="pg" id="pgPrev">◀</button><div class="pgs"></div><button class="pg" id="pgNext">▶</button>';
+  pg.innerHTML = '<button class="pg" id="pgList" title="棚の一覧">☰</button><button class="pg" id="pgPrev">◀</button><div class="pgs"></div><button class="pg" id="pgNext">▶</button>';
   const box = pg.querySelector(".pgs");
   for (const n of ss){
     const b = document.createElement("button"); b.className = "ps" + (n === v ? " on" : "");
@@ -1380,6 +1392,22 @@ function paintPager(){
   }
   $("#pgPrev").disabled = i <= 0; $("#pgNext").disabled = i >= ss.length - 1;
   $("#pgPrev").onclick = () => gotoShelf(ss[i - 1]); $("#pgNext").onclick = () => gotoShelf(ss[i + 1]);
+  $("#pgList").onclick = openShelfList;
+}
+/* 棚の一覧（縦にスクロールして、見たい棚を1回で選ぶ）（2026-12-20） */
+function openShelfList(){
+  const v = $("#shelfList"), box = $("#slItems"), cur = curViewShelf();
+  box.replaceChildren();
+  shelfList().forEach(n => {
+    const busy = photos.some(p => p.shelf === n && !p.t1), np = photos.filter(p => p.shelf === n).length;
+    const b = document.createElement("button"); b.className = "slrow" + (n === cur ? " on" : "");
+    const nm = document.createElement("b"); nm.textContent = shelfName(n);
+    const info = document.createElement("span"); info.textContent = "写真" + np + "枚・ヒット" + hitsOfShelf(n) + (busy ? "・読み取り中" : "");
+    b.append(nm, info); b.onclick = () => { v.classList.remove("on"); gotoShelf(n); };
+    box.append(b);
+  });
+  v.classList.add("on");
+  const on = box.querySelector(".on"); if (on) setTimeout(() => on.scrollIntoView({block: "center"}), 0);
 }
 function hitsOfShelf(n){ return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => b.status === "done" && isHit(b)).length, 0); }
 function visible(){
