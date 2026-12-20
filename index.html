@@ -413,9 +413,12 @@ const keepSettings = () => { try { localStorage.setItem("bbs_settings", JSON.str
 const photos = []; let cur = null, filter = "shelf", viewShelf = null, selected = null, seq = 0, halted = false, noCredit = false, probing = false, creditTimer = null, shelfNo = 1;
 /* 棚の名前（自分で付けられる。付けていない棚は「棚1」など）（2026-12-18） */
 let shelfNames = (() => { try { return JSON.parse(localStorage.getItem("bbs_shelfnames") || "{}") || {}; } catch (e) { return {}; } })();
-const shelfName = n => (shelfNames[n] && String(shelfNames[n]).replace(/[<>&"'\\]/g, "").trim()) || ("棚" + n);
+const RR = "rr"; // 「読み直しで見つかった本」の特別な棚（2026-12-20）
+const rrHit = b => b.reread && b.status === "done" && isHit(b);
+const shelfName = n => n === RR ? "読み直しで見つかった本" : (shelfNames[n] && String(shelfNames[n]).replace(/[<>&"'\\]/g, "").trim()) || ("棚" + n);
 function saveShelfNames(){ try { localStorage.setItem("bbs_shelfnames", JSON.stringify(shelfNames)); } catch (e) {} }
 function renameShelf(n){
+  if (n === RR) return;
   const v = prompt("棚の名前を入れてください（空にすると「棚" + n + "」に戻ります）", shelfNames[n] || "");
   if (v === null) return;
   const t = v.replace(/[<>&"'\\]/g, "").trim().slice(0, 12); // 記号は使わない（画面がくずれないように）
@@ -1290,7 +1293,7 @@ function renderAllInner(){
 }
 function paintTabs(){
   const box = $("#tabs"); box.innerHTML = "";
-  for (const p of photos.filter(p => p.shelf === curViewShelf())){ // 写真のタブは表示中の棚の分だけ
+  for (const p of shelfPhotos(curViewShelf())){ // 写真のタブは表示中の棚の分だけ
     const hits = p.books.filter(b => b.status === "done" && isHit(b)).length;
     const allRead = p.tiles.every(t => t.done);
     const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (p.tiling ? "準備中" : allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
@@ -1301,7 +1304,7 @@ function paintTabs(){
 }
 // 棚ごとのページでは、その棚の写真を撮った（貼り付けた）順に上から並べて、1つの棚として見せる。最後の写真が一番下
 function viewerPhotos(){
-  if (filter === "shelf"){ const v = curViewShelf(); return photos.filter(p => p.shelf === v).sort((a, b) => a.no - b.no); }
+  if (filter === "shelf"){ const v = curViewShelf(); return shelfPhotos(v).sort((a, b) => a.shelf - b.shelf || a.no - b.no); }
   return cur ? [cur] : [];
 }
 const stageEls = new Map();
@@ -1381,7 +1384,7 @@ document.addEventListener("click", e => {
   halted = false; saveSoon(); renderAll(); pump();
 });
 // 棚ごとのページ：選んだ棚（未選択なら撮影中の棚）だけのヒット
-function shelfList(){ return [...new Set(photos.map(p => p.shelf).concat(shelfNo))].sort((a, b) => a - b); }
+function shelfList(){ const ss = [...new Set(photos.map(p => p.shelf).concat(shelfNo))].sort((a, b) => a - b); if (photos.some(p => p.books.some(rrHit))) ss.push(RR); return ss; } // 読み直しで見つかった本がある間は、いちばん最後に特別な棚を出す
 function curViewShelf(){ const ss = shelfList(); return ss.includes(viewShelf) ? viewShelf : shelfNo; } // 選んでいなければ撮影中の棚
 // 撮影する棚を切り替えたら、一覧・写真のタブもその棚に切り替える
 function followShootingShelf(){
@@ -1392,10 +1395,11 @@ function followShootingShelf(){
 function gotoShelf(n){
   if (n == null || n === curViewShelf()) return;
   viewShelf = n; photos.forEach(p => p.books.forEach(b => delete b.pinned)); list_reset();
-  const ps = photos.filter(p => p.shelf === n); if (!cur || cur.shelf !== n){ cur = ps.length ? ps[0] : null; selected = null; }
+  const ps = shelfPhotos(n); if (!cur || !ps.includes(cur)){ cur = ps.length ? ps[0] : null; selected = null; }
   renderAllInner();
   const pg = $("#pager"); window.scrollTo(0, pg.getBoundingClientRect().top + window.scrollY - 4);
 }
+function shelfPhotos(n){ return n === RR ? photos.filter(p => p.books.some(rrHit)) : photos.filter(p => p.shelf === n); }
 function list_reset(){ const l = $("#list"); l._order = null; l._key = null; }
 function paintPager(){
   const pg = $("#pager"), on = filter === "shelf";
@@ -1439,17 +1443,17 @@ function fillShelfList(shoot, cur){
     const busy = photos.some(p => p.shelf === n && !p.t1), np = photos.filter(p => p.shelf === n).length;
     const b = document.createElement("button"); b.className = "slrow" + (n === cur ? " on" : "");
     const nm = document.createElement("b"); nm.textContent = shelfName(n);
-    const info = document.createElement("span"); info.textContent = "写真" + np + "枚・ヒット" + (hits[n] || 0) + (busy ? "・読み取り中" : "");
+    const info = document.createElement("span"); info.textContent = (n === RR ? "" : "写真" + np + "枚・") + "ヒット" + (hits[n] || 0) + (busy ? "・読み取り中" : "");
     b.append(nm, info); b.onclick = () => { closeShelfList(); if (shoot){ shelfNo = n; followShootingShelf(); paintShelfBar(); saveSoon(); renderAllInner(); window.scrollTo(0, 0); } else gotoShelf(n); };
     box.append(b);
   });
   const on = box.querySelector(".on"); if (on) window.scrollTo(0, Math.max(0, on.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2));
 }
-function hitsOfShelf(n){ return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => b.status === "done" && isHit(b)).length, 0); }
+function hitsOfShelf(n){ if (n === RR) return photos.reduce((s, p) => s + p.books.filter(rrHit).length, 0); return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => b.status === "done" && isHit(b)).length, 0); }
 /* 全部の棚のヒット数を1回でまとめて数える（一覧を速く開くため） */
-function hitsByShelf(){ const m = {}; for (const p of photos){ let c = 0; for (const b of p.books) if (b.status === "done" && isHit(b)) c++; m[p.shelf] = (m[p.shelf] || 0) + c; } return m; }
+function hitsByShelf(){ const m = {}; for (const p of photos){ let c = 0, r = 0; for (const b of p.books){ if (b.status === "done" && isHit(b)) c++; if (rrHit(b)) r++; } m[p.shelf] = (m[p.shelf] || 0) + c; m[RR] = (m[RR] || 0) + r; } return m; }
 function visible(){
-  if (filter === "shelf"){ const v = curViewShelf(); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned); }
+  if (filter === "shelf"){ const v = curViewShelf(); if (v === RR) return photos.flatMap(p => (positions(p), p.books)).filter(b => rrHit(b) || (b.pinned && b.reread)); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned); }
   if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned);
   if (filter === "later") return photos.flatMap(p => (positions(p), p.books)).filter(b => markOf(b) === "later");
   if (filter === "bought") return photos.flatMap(p => (positions(p), p.books)).filter(b => markOf(b) === "bought");
@@ -1625,7 +1629,7 @@ function updateCard(b){
     if (on) showInfo("仕入れた：今日 " + buyStats(Date.now()).n + "冊・見込み利益 " + yen(buyStats(Date.now()).profit)); };
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function select(b, to){ selected = b; cur = b.photo; if (b.photo.shelf !== curViewShelf()) viewShelf = b.photo.shelf; renderAll();
+function select(b, to){ selected = b; cur = b.photo; if (curViewShelf() !== RR && b.photo.shelf !== curViewShelf()) viewShelf = b.photo.shelf; renderAll();
   if (to === "card" && b.el) jumpToCard(b.el);
   if (to === "viewer") $("#viewer").scrollIntoView({behavior:"smooth", block:"start"}); }
 /* 写真でタップした本は、一覧をスクロールせずに、その本のカードを下から出して見せる（必ずその本が出る） */
