@@ -330,7 +330,7 @@ function setCardRange(asin, d, root){
 function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", String(d)); } catch (e) {}
   document.querySelectorAll("#gview .gtabs button").forEach(x => x.classList.toggle("on", +x.dataset.d === d));
   const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex"){ const a = gi.dataset.asin; cardR[a] = d; paintCardGraphs(a); document.querySelectorAll('img.graph[data-asin="' + a + '"]').forEach(im => { const t = im.parentElement && im.parentElement.querySelector(".gtabs"); if (t) t.querySelectorAll("button").forEach(x => x.classList.toggle("on", +x.dataset.d === d)); }); loadBigGraph(a); } } // 大きい画面で変えた期間は、その本のカードにも反映
-function bindGTabs(root, asin){ root.querySelectorAll(".gtabs button").forEach(x => x.onclick = e => { e.stopPropagation(); if (asin) setCardRange(asin, +x.dataset.d, root); else setGRange(+x.dataset.d); }); }
+function bindGTabs(root, asin){ root.querySelectorAll(".gtabs button").forEach(x => { x.onclick = e => { e.stopPropagation(); if (asin) setCardRange(asin, +x.dataset.d, root); else setGRange(+x.dataset.d); }; x.addEventListener("touchstart", () => { const a = asin || ($("#gvImg") && $("#gvImg").dataset.asin); if (a) fetchBig(a, false, +x.dataset.d); }, {passive: true}); }); } // 指が触れた瞬間に取り始める
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
 let kgSeq = 0; const kgMem = new Map(); // 一度取ったグラフはスマホの中に覚えておき、もう一度開いたときはすぐ出す
 const kgData = new Map(); // 取れたランキングの線つきグラフ（asin|期間 → 画像）
