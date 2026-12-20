@@ -351,7 +351,7 @@ function cardGraphSrc(asin){ return kgData.get(asin + "|" + gRange) || keepaGrap
 function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); }
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
-/* ヒットが決まった瞬間から、3冊ずつ同時に取りに行く。画面に出ているカードは先に回す（2026-12-20） */
+/* 画面に出ているカードと、その少し下のカードだけ、3冊ずつ同時に取りに行く（全部のヒットは取らない）（2026-12-20） */
 let preRun = 0;
 function prePump(){ while (preRun < 3 && preQ.length) { preRun++; preWorker().finally(() => { preRun--; }); } }
 function preQueueHits(){ if (gRange !== 365 || Date.now() < preStop) return; for (const p of photos) for (const b of p.books) if (b.asin && b.status === "done" && isHit(b) && !kgMem.has(b.asin + "|365") && !preQ.includes(b.asin)) preQ.push(b.asin); prePump(); }
@@ -1301,7 +1301,7 @@ function renderAll(){
   if (anc && anc.isConnected && anc.closest("#list")){ const d = anc.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) window.scrollBy(0, d); }
 }
 function renderAllInner(){
-  saveSoon(); preQueueHits();
+  saveSoon();
   const all = photos.flatMap(p => p.books);
   $("#sBooks").textContent = all.length;
   $("#sFound").textContent = all.filter(b => b.status === "done").length;
