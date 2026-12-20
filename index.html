@@ -360,7 +360,7 @@ const preQ = []; let preBusy = false, preStop = 0;
 /* 画面に出ているカードと、その少し下のカードだけ、3冊ずつ同時に取りに行く（全部のヒットは取らない）（2026-12-20） */
 let preRun = 0;
 function prePump(){ while (preRun < 3 && preQ.length) { preRun++; preWorker().finally(() => { preRun--; }); } }
-function preQueueHits(){ if (gRange !== 365 || Date.now() < preStop) return; for (const p of photos) for (const b of p.books) if (b.asin && b.status === "done" && isHit(b) && !kgMem.has(b.asin + "|365") && !preQ.includes(b.asin)) preQ.push(b.asin); prePump(); }
+function preQueueHits(){ if (gRange !== 365 || Date.now() < preStop) return; for (const p of photos) for (const b of p.books) if (b.asin && hitB(b) && !kgMem.has(b.asin + "|365") && !preQ.includes(b.asin)) preQ.push(b.asin); prePump(); }
 // 次に取る本は、いま画面のいちばん近くにあるカードの本（遠いカードが先に取られて、見ているカードが後回しになっていた）（2026-12-20）
 function preNext(){
   let bi = 0, bd = Infinity; const vh = window.innerHeight;
@@ -445,7 +445,7 @@ const photos = []; let cur = null, filter = "shelf", viewShelf = null, selected 
 /* 棚の名前（自分で付けられる。付けていない棚は「棚1」など）（2026-12-18） */
 let shelfNames = (() => { try { return JSON.parse(localStorage.getItem("bbs_shelfnames") || "{}") || {}; } catch (e) { return {}; } })();
 const RR = "rr"; // 「読み直しで見つかった本」の特別な棚（2026-12-20）
-const rrHit = b => b.reread && b.status === "done" && isHit(b);
+const rrHit = b => b.reread && hitB(b);
 const shelfName = n => n === RR ? "読み直しで見つかった本" : (shelfNames[n] && String(shelfNames[n]).replace(/[<>&"'\\]/g, "").trim()) || ("棚" + n);
 function saveShelfNames(){ try { localStorage.setItem("bbs_shelfnames", JSON.stringify(shelfNames)); } catch (e) {} }
 function renameShelf(n){
@@ -721,6 +721,7 @@ const restored = (async () => {
         if (b.reread && !b._rrFix && rrN(b.reread.t).length >= 4 && rrSim([b.reread.t, b.reread.v].join(" "), [b.t, b.v, b.k].join(" ")) < 0.3){ b._rrFix = true; b.rrSkip = b.t; b.t = b.reread.t; b.a = b.reread.a; b.pub = b.reread.p; b.v = b.reread.v; delete b.k; delete b.reread; b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs4 && !b._manual){ b._rs4 = true; b.status = "looking"; delete b._retried; } }); // 判定を直したので（出版社の書き方の違いなど）、見つからなかった本を1回だけ探し直す（2026-12-20）
+      p.books.forEach(b => { if (b.status === "notfound" && !b._rs5 && !b._manual && !b.tooShort && !b.notBook && b.cands && b.cands.length){ b._rs5 = true; b.status = "looking"; delete b._retried; } }); // 副題の数字（590箇所・14章など）で止めていたのを直したので、候補がある本を1回だけ探し直す（2026-12-20）
       const waiting = p.books.filter(b => b.status === "looking");
       for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(tag(p, () => lookup(p, part))); resumed++; }
       p.books.forEach(b => { delete b._inPrice; });
@@ -1121,7 +1122,7 @@ const PRICE_FIELDS = ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc"
 const priceQ = []; let batchBusy = false, singleBusy = false, lastBatchAt = 0, batchTimer = null;
 /* 上・下・続編・改訂版などの候補も価格を調べる（候補のどれかが利益商品ならヒットにするため） */
 function queueCands(b){
-  if (!b.variant || !b.cands || b.chosen) return;
+  if (!b.cands || b.chosen || !(b.variant || (b.status === "notfound" && b.numVar))) return;
   const jobs = b.cands.filter(c => c.asin && c.asin !== b.asin && c.pv == null && !c._q).map(c => { c._q = true; return {asin: c.asin, photo: b.photo, _job: {b, c}}; });
   if (jobs.length) queuePrice(jobs);
 }
@@ -1130,7 +1131,7 @@ function queuePrice(books){
   pumpPrice();
 }
 function takePrice(max, fromEnd){
-  const asins = [], list = priceQ.slice().sort((a, b) => ((a.photo && a.photo.id) || 0) - ((b.photo && b.photo.id) || 0)); // 先に撮った写真の本から
+  const asins = [], list = priceQ.slice().sort((a, b) => ((a._job ? 1 : 0) - (b._job ? 1 : 0)) || (((a.photo && a.photo.id) || 0) - ((b.photo && b.photo.id) || 0))); // 先に撮った写真の本から。候補の価格はいちばんあと回し
   for (const b of list){ if (!asins.includes(b.asin)){ if (asins.length >= max) break; asins.push(b.asin); } }
   const taken = priceQ.filter(b => asins.includes(b.asin));
   for (const b of taken) priceQ.splice(priceQ.indexOf(b), 1);
@@ -1260,6 +1261,12 @@ function candHit(b){
   return b.cands.find(c => c.asin !== b.asin && c.pv != null && candFits(b, c) && !weakTitle(b, c.title) && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
 }
 function isHit(b){ return mainHit(b) || !!candHit(b); }
+/* 背表紙で巻数が読めず「見つかりません」になった本でも、巻数だけ違う候補のどれかで利益が出るなら「巻数を確認」でヒットに出す（2026-12-20） */
+function volHit(b){
+  if (b.status !== "notfound" || !b.numVar || !b.cands || b.chosen) return null;
+  return b.cands.find(c => c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
+}
+function hitB(b){ return (b.status === "done" && isHit(b)) || !!volHit(b); }
 /* 背表紙の書名とAmazonの書名がはっきり違う本は、ヒットにしない（2026-12-18）
  * 例：「WORLD CAR GUIDE MINI」→『The Economist』、「本の雑誌 2025 12」→『本の雑誌 2026年12月号』
  * Amazonの書名（副題の前）が背表紙に入っている、または一致度が高く、背表紙の数字（巻・年・号）もAmazonの書名にあるときだけ「同じ本」とみなす。
@@ -1318,7 +1325,7 @@ function renderAllInner(){
   const all = photos.flatMap(p => p.books);
   $("#sBooks").textContent = all.length;
   $("#sFound").textContent = all.filter(b => b.status === "done").length;
-  $("#sHits").textContent = all.filter(b => b.status === "done" && isHit(b)).length;
+  $("#sHits").textContent = all.filter(b => hitB(b)).length;
   const done = photos.filter(p => p.t1);
   $("#sAvg").textContent = done.length ? (done.reduce((s,p)=>s+(p.t1-p.t0),0)/done.length/1000).toFixed(0) : "–";
   paintTabs(); paintViewer(); paintPager(); paintList(); paintSheet();
@@ -1326,7 +1333,7 @@ function renderAllInner(){
 function paintTabs(){
   const box = $("#tabs"); box.innerHTML = "";
   for (const p of shelfPhotos(curViewShelf())){ // 写真のタブは表示中の棚の分だけ
-    const hits = p.books.filter(b => b.status === "done" && isHit(b)).length;
+    const hits = p.books.filter(b => hitB(b)).length;
     const allRead = p.tiles.every(t => t.done);
     const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (p.tiling ? "準備中" : allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
     const b = document.createElement("button"); b.className = "tab" + (p === cur ? " on" : "");
@@ -1351,7 +1358,7 @@ function stageFor(p, many){
   else if (img.dataset.src !== p.url){ img.src = p.url; img.dataset.src = p.url; }
   svg.setAttribute("viewBox", "0 0 " + p.w + " " + p.h); positions(p);
   svg.innerHTML = p.books.filter(b => b.box).map(b => {
-    const cls = (b === selected ? "sel" : (b.status === "done" && isHit(b) ? "hit" : ""));
+    const cls = (b === selected ? "sel" : (hitB(b) ? "hit" : ""));
     return '<rect data-id="' + b.id + '" class="' + cls + '" x="' + b.box.x1 + '" y="' + b.box.y1 + '" width="' + (b.box.x2-b.box.x1) + '" height="' + (b.box.y2-b.box.y1) + '"/>';
   }).join("");
   // タップした位置にいちばん合う本を選ぶ（枠が重なっていても、上に描かれた隣の本ではなく、指の位置を含むいちばん細い枠＝その本）
@@ -1374,7 +1381,7 @@ function stageFor(p, many){
 }
 // 写真1枚ぶんの説明（進み具合・結果・読み直しボタン）
 function photoInfo(p){
-  const hits = p.books.filter(b => b.status === "done" && isHit(b)).length;
+  const hits = p.books.filter(b => hitB(b)).length;
   if (!p.url) return '<span class="spinner"></span>' + photoLabel(p) + '：棚の写真を読み込んでいます…（本と価格は前回のまま表示しています）';
   // 進み具合（どこで時間がかかっているか分かるように、段階ごとに数と時間を出す）
   const sec = t => Math.round((t - p.t0) / 1000) + "秒";
@@ -1481,16 +1488,16 @@ function fillShelfList(shoot, cur){
   });
   const on = box.querySelector(".on"); if (on) window.scrollTo(0, Math.max(0, on.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2));
 }
-function hitsOfShelf(n){ if (n === RR) return photos.reduce((s, p) => s + p.books.filter(rrHit).length, 0); return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => b.status === "done" && isHit(b)).length, 0); }
+function hitsOfShelf(n){ if (n === RR) return photos.reduce((s, p) => s + p.books.filter(rrHit).length, 0); return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => hitB(b)).length, 0); }
 /* 全部の棚のヒット数を1回でまとめて数える（一覧を速く開くため） */
-function hitsByShelf(){ const m = {}; for (const p of photos){ let c = 0, r = 0; for (const b of p.books){ if (b.status === "done" && isHit(b)) c++; if (rrHit(b)) r++; } m[p.shelf] = (m[p.shelf] || 0) + c; m[RR] = (m[RR] || 0) + r; } return m; }
+function hitsByShelf(){ const m = {}; for (const p of photos){ let c = 0, r = 0; for (const b of p.books){ if (hitB(b)) c++; if (rrHit(b)) r++; } m[p.shelf] = (m[p.shelf] || 0) + c; m[RR] = (m[RR] || 0) + r; } return m; }
 function visible(){
-  if (filter === "shelf"){ const v = curViewShelf(); if (v === RR) return photos.flatMap(p => (positions(p), p.books)).filter(b => rrHit(b) || (b.pinned && b.reread)); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned); }
-  if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (b.status === "done" && isHit(b)) || b.pinned);
+  if (filter === "shelf"){ const v = curViewShelf(); if (v === RR) return photos.flatMap(p => (positions(p), p.books)).filter(b => rrHit(b) || (b.pinned && b.reread)); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (hitB(b)) || b.pinned); }
+  if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (hitB(b)) || b.pinned);
   if (filter === "later") return photos.flatMap(p => (positions(p), p.books)).filter(b => markOf(b) === "later");
   if (filter === "bought") return photos.flatMap(p => (positions(p), p.books)).filter(b => markOf(b) === "bought");
   if (!cur) return [];
-  if (filter === "hit") return cur.books.filter(b => (b.status === "done" && isHit(b)) || b.pinned);
+  if (filter === "hit") return cur.books.filter(b => (hitB(b)) || b.pinned);
   return cur.books;
 }
 function paintList(){
@@ -1579,7 +1586,7 @@ function makeCard(b){
   return el;
 }
 function updateCard(b){
-  const el = b.el, hit = b.status === "done" && isHit(b);
+  const el = b.el, hit = hitB(b);
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // 入力中は書き換えない
   el.classList.toggle("hit", hit); el.classList.toggle("sel", b === selected);
   if (b.image && !el._img){ const im = document.createElement("img"); im.src = b.image; im.onclick = () => openLocator(b); el._thumbs.prepend(im); el._img = im; }
@@ -1590,7 +1597,7 @@ function updateCard(b){
     : b.status !== "done" ? "検索中" : b.verified ? "照合済み"
     : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || weakTitle(b) || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
   const confCls = {"読取OK": "bh2", "照合済み": "bh2", "要確認": "bm", "見つからず": "bl", "検索失敗": "bl", "検索中": "bh2", "価格取得待ち": "bm"}[conf];
-  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (!mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : onlyAcc(b) ? "ヒット・中古は「可」だけ" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : b.rank == null ? "ヒット・ランキングなし" : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
+  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (b.status === "notfound" ? "ヒット・巻数を確認" : !mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : onlyAcc(b) ? "ヒット・中古は「可」だけ" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : b.rank == null ? "ヒット・ランキングなし" : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
   el._html = null;
   if (b.status === "looking"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div><div class="note"><span class="spinner"></span>' + (b.splitting ? "1冊ずつに分けて読み直しています…" : "Amazonで検索中…") + '</div>'; return; }
   if (b.status === "pricing"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.title || b.t) + '</div><div class="note"><span class="spinner"></span>価格を調べています…</div>'; return; }
@@ -1599,7 +1606,7 @@ function updateCard(b){
   if (b.status !== "done"){
     // 自信がなくて決めなかった本は、似た本を候補として出す。タップするとその本で価格を調べる（2026-12-19）
     const nfCands = b.status === "notfound" && b.cands && b.cands.length ? '<div class="cands"><div class="candq">' + (b.numVar ? "背表紙の数字（巻・号）が読めませんでした。数字だけが違う本を出しています。合うものをタップしてください。" : "似た本はありますが、背表紙と合うか自信がありません。この中にあればタップしてください。") + '</div>' +
-      b.cands.map((c, i) => '<button class="cand" data-i="' + i + '">' + (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + "</small></span></button>").join("") + "</div>" : "";
+      b.cands.map((c, i) => '<button class="cand" data-i="' + i + '">' + (c.image ? '<img src="' + esc(c.image) + '" alt="">' : "") + '<span>' + esc(c.title) + '<small>' + (c.rank ? c.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "・ASIN " + esc(c.asin) + (b.numVar ? (c.pv != null ? (() => { const pf = candProfit(b, c); return pf == null ? "" : "・利益 ¥" + Math.round(pf).toLocaleString("ja-JP"); })() : c._q ? "・価格を調べています" : "") : "") + "</small></span></button>").join("") + "</div>" : "";
     el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div>' + mergedHtml + (b.rereading ? '<div class="note"><span class="spinner"></span>Sonnetで背表紙を読み直しています…</div>' : "") + rrNote(b) + '<div class="note">' + (b.status === "error" ? "通信がうまくいかず、調べられませんでした。再検索を押してください。" : b.tooShort ? "背表紙が一部しか読めなかったので、検索していません（別の本に当たるのを防ぐため）。" : b.weak ? "Amazonに似た本はありましたが、書名が合いませんでした。" : b.notBook ? "Amazonで本の商品が見つかりませんでした（本以外の商品だけ出てきました）。" : "Amazonで見つかりませんでした。") + "タイトルを直して再検索できます。</div>" + nfCands +
       '<input class="q" value="' + esc([b.t,b.v].filter(Boolean).join(" ")) + '"><div class="btns"><button class="re">再検索</button></div>';
     el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
@@ -1978,7 +1985,7 @@ async function onScan(code){
     if (c){ chooseCand(t, c); return mv(t, '<div class="note">候補の中の別の版でした。スキャンした本に切り替えて計算し直します。</div>'); }
   } else {
     // 照合する本を選んでいないときは、ヒットした本の中から探す
-    const hits = photos.flatMap(p => p.books).filter(b => b.status === "done" && isHit(b));
+    const hits = photos.flatMap(p => p.books).filter(b => hitB(b));
     const m = hits.find(same);
     if (m) return mv(m);
   }
