@@ -315,8 +315,8 @@
 const $ = s => document.querySelector(s);
 const yen = v => v == null ? "—" : "¥" + Math.round(v).toLocaleString("ja-JP");
 const keepaPage = asin => "https://keepa.com/#!product/5-" + asin;
-/* Keepaグラフの期間（3か月・1年・全期間）。全部のカードで同じ期間にそろえる */
-const G_RANGES = [[90, "3か月"], [365, "1年"], [3650, "全期間"]];
+/* Keepaグラフの期間（3か月・1年・3年・全期間）。全部のカードで同じ期間にそろえる */
+const G_RANGES = [[90, "3か月"], [365, "1年"], [1095, "3年"], [3650, "全期間"]];
 let gRange = 365; // いつも「1年」から見る（2026-12-18 ユーザーの希望）
 const keepaGraph = (asin, big) => "https://graph.keepa.com/pricehistory.png?asin=" + asin + "&domain=co.jp&used=1&salesrank=1&range=" + gRange + (big ? "&width=1000&height=520" : "") + "&d=" + new Date().toISOString().slice(0, 10).replace(/-/g, ""); // 日付を付けて、古いグラフ（ランキングの線がないもの）がスマホに残らないようにする
 const gTabs = () => '<div class="gtabs">' + G_RANGES.map(([d, t]) => '<button data-d="' + d + '"' + (d === gRange ? ' class="on"' : "") + ">" + t + "</button>").join("") + "</div>";
