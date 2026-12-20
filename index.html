@@ -720,6 +720,7 @@ const restored = (async () => {
       p.books.forEach(b => { // 読み直しで隣の本を読んでしまった本を、前の読みに戻して探し直す（2026-12-20・1回だけ）
         if (b.reread && !b._rrFix && rrN(b.reread.t).length >= 4 && rrSim([b.reread.t, b.reread.v].join(" "), [b.t, b.v, b.k].join(" ")) < 0.3){ b._rrFix = true; b.rrSkip = b.t; b.t = b.reread.t; b.a = b.reread.a; b.pub = b.reread.p; b.v = b.reread.v; delete b.k; delete b.reread; b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
+      p.books.forEach(b => { if (b.status === "notfound" && !b._rs4 && !b._manual){ b._rs4 = true; b.status = "looking"; delete b._retried; } }); // 判定を直したので（出版社の書き方の違いなど）、見つからなかった本を1回だけ探し直す（2026-12-20）
       const waiting = p.books.filter(b => b.status === "looking");
       for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(tag(p, () => lookup(p, part))); resumed++; }
       p.books.forEach(b => { delete b._inPrice; });
