@@ -355,17 +355,23 @@ const preQ = []; let preBusy = false, preStop = 0;
 let preRun = 0;
 function prePump(){ while (preRun < 3 && preQ.length) { preRun++; preWorker().finally(() => { preRun--; }); } }
 function preQueueHits(){ if (gRange !== 365 || Date.now() < preStop) return; for (const p of photos) for (const b of p.books) if (b.asin && b.status === "done" && isHit(b) && !kgMem.has(b.asin + "|365") && !preQ.includes(b.asin)) preQ.push(b.asin); prePump(); }
+// 次に取る本は、いま画面のいちばん近くにあるカードの本（遠いカードが先に取られて、見ているカードが後回しになっていた）（2026-12-20）
+function preNext(){
+  let bi = 0, bd = Infinity; const vh = window.innerHeight;
+  preQ.forEach((a, i) => { const im = document.querySelector('img.graph[data-asin="' + a + '"]'); if (!im) return; const r = im.getBoundingClientRect(); const d = r.bottom < 0 ? -r.bottom : r.top > vh ? r.top - vh : 0; if (d < bd){ bd = d; bi = i; } });
+  return preQ.splice(bi, 1)[0];
+}
 async function preWorker(){
   while (preQ.length){
-    const asin = preQ.shift();
+    const asin = preNext();
     if (gRange !== 365 || kgMem.has(asin + "|365") || Date.now() < preStop) continue;
     const r = await fetchBig(asin, true);
     if (r && (r.skip || r.nokey || r.err)){ kgMem.delete(asin + "|365"); preStop = Date.now() + (r.nokey ? 3600000 : 120000); preQ.length = 0; } // 券が少ない・キーなし → しばらく先取りを休む
   }
 }
 const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => {
-  if (!e.isIntersecting) return; const a = e.target.dataset.asin; preObs.unobserve(e.target);
-  if (a && !kgMem.has(a + "|365")) { const i = preQ.indexOf(a); if (i >= 0) preQ.splice(i, 1); preQ.unshift(a); prePump(); } // 画面に近いカードは列の先頭へ
+  if (!e.isIntersecting) return; const a = e.target.dataset.asin;
+  if (a && !kgMem.has(a + "|365") && !preQ.includes(a) && Date.now() >= preStop) { preQ.push(a); prePump(); } // 見えるたびに確かめるので、取れなかったカードも次に見えたときにもう一度取りに行く
 }), {rootMargin: "1200px 0px"}) : null;
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
