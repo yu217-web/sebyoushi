@@ -722,6 +722,7 @@ const restored = (async () => {
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs2){ b._rs2 = true; b.status = "looking"; delete b._retried; } }); // 検索のやり方を改良したので、見つからなかった本を1回だけ探し直す（2026-12-17） // 通信エラーで調べられなかった本だけ、もう一度調べる
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs4 && !b._manual){ b._rs4 = true; b.status = "looking"; delete b._retried; } }); // 判定を直したので（出版社の書き方の違いなど）、見つからなかった本を1回だけ探し直す（2026-12-20）
       p.books.forEach(b => { if (b.status === "notfound" && !b._rs5 && !b._manual && !b.tooShort && !b.notBook && b.cands && b.cands.length){ b._rs5 = true; b.status = "looking"; delete b._retried; } }); // 副題の数字（590箇所・14章など）で止めていたのを直したので、候補がある本を1回だけ探し直す（2026-12-20）
+      p.books.forEach(b => { if (b.status === "notfound" && b.notBook && !b._rs6 && !b._manual){ b._rs6 = true; b.status = "looking"; delete b._retried; } }); // Amazonで「本」のカテゴリーだけ探すようにしたので、「本ではない」になった本を1回だけ探し直す（2026-12-20）
       const waiting = p.books.filter(b => b.status === "looking");
       for (let i = 0; i < waiting.length; i += 20){ const part = waiting.slice(i, i+20); p.pendingLook++; lookQ.push(tag(p, () => lookup(p, part))); resumed++; }
       p.books.forEach(b => { delete b._inPrice; });
