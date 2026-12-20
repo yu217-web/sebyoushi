@@ -323,6 +323,10 @@ const gTabs = () => '<div class="gtabs">' + G_RANGES.map(([d, t]) => '<button da
 function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", String(d)); } catch (e) {}
   document.querySelectorAll("img.graph[data-asin]").forEach(im => { im.src = cardGraphSrc(im.dataset.asin); });
   document.querySelectorAll(".gtabs button").forEach(x => x.classList.toggle("on", +x.dataset.d === d));
+  // 期間を変えたら、画面の近くのカードの分をすぐ取りに行く（いちばん近いカードから）（2026-12-20）
+  preQ.length = 0; const vh = window.innerHeight;
+  document.querySelectorAll("img.graph[data-asin]").forEach(im => { const r = im.getBoundingClientRect(), a = im.dataset.asin; if (r.bottom > -1200 && r.top < vh + 1200 && !kgMem.has(a + "|" + d) && !preQ.includes(a)) preQ.push(a); });
+  if (Date.now() >= preStop) prePump();
   const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex") loadBigGraph(gi.dataset.asin); }
 function bindGTabs(root){ root.querySelectorAll(".gtabs button").forEach(x => x.onclick = e => { e.stopPropagation(); setGRange(+x.dataset.d); }); }
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
@@ -364,14 +368,14 @@ function preNext(){
 async function preWorker(){
   while (preQ.length){
     const asin = preNext();
-    if (gRange !== 365 || kgMem.has(asin + "|365") || Date.now() < preStop) continue;
+    const rg = gRange; if (kgMem.has(asin + "|" + rg) || Date.now() < preStop) continue;
     const r = await fetchBig(asin, true);
-    if (r && (r.skip || r.nokey || r.err)){ kgMem.delete(asin + "|365"); preStop = Date.now() + (r.nokey ? 3600000 : 120000); preQ.length = 0; } // 券が少ない・キーなし → しばらく先取りを休む
+    if (r && (r.skip || r.nokey || r.err)){ kgMem.delete(asin + "|" + rg); preStop = Date.now() + (r.nokey ? 3600000 : 120000); preQ.length = 0; } // 券が少ない・キーなし → しばらく先取りを休む
   }
 }
 const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return; const a = e.target.dataset.asin;
-  if (a && !kgMem.has(a + "|365") && !preQ.includes(a) && Date.now() >= preStop) { preQ.push(a); prePump(); } // 見えるたびに確かめるので、取れなかったカードも次に見えたときにもう一度取りに行く
+  if (a && !kgMem.has(a + "|" + gRange) && !preQ.includes(a) && Date.now() >= preStop) { preQ.push(a); prePump(); } // 見えるたびに確かめるので、取れなかったカードも次に見えたときにもう一度取りに行く
 }), {rootMargin: "1200px 0px"}) : null;
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
