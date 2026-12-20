@@ -1053,7 +1053,7 @@ async function doReread(b){
   if (n(b.t).length >= 4 && rrSim([b.t, b.v].join(" "), [r.t, r.v, r.k].join(" ")) < 0.3){ b.rrSkip = r.t; renderAll(); return; }
   b.reread = {t: b.t, a: b.a, p: b.pub, v: b.v}; // 前の読み（カードに出す）
   b.t = r.t; b.v = r.v; if (r.a) b.a = r.a; if (r.p) b.pub = r.p; b.k = r.k || "";
-  b.status = "looking"; p.pendingLook++; p.t1 = null;
+  b.status = "looking"; p.pendingLook++; // 写真の「完了」は取り消さない（読み直しは後から追加で探すだけ）（2026-12-20）
   rrLookQ.push(() => lookup(p, [b])); renderAll(); pump(); saveSoon(); // 読み直した本の検索は、ほかの本の検索が全部終わってから
 }
 
