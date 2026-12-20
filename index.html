@@ -328,26 +328,45 @@ function bindGTabs(root){ root.querySelectorAll(".gtabs button").forEach(x => x.
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
 let kgSeq = 0; const kgMem = new Map(); // 一度取ったグラフはスマホの中に覚えておき、もう一度開いたときはすぐ出す
 const kgData = new Map(); // 取れたランキングの線つきグラフ（asin|期間 → 画像）
-function fetchBig(asin, pre){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
+/* 取ったグラフは端末にも保存して、ツールを開き直してもすぐ出す（その日の分だけ）（2026-12-20） */
+const kgDay = () => new Date().toISOString().slice(0, 10);
+function kgSave(k, png){ dbReady.then(() => { if (db) idb("images", "readwrite", st => st.put(png, "kg:" + kgDay() + ":" + k)).catch(() => {}); }); }
+async function kgLoadCache(){
+  await dbReady; if (!db) return;
+  try {
+    const keys = await idb("images", "readonly", st => st.getAllKeys());
+    const pre = "kg:" + kgDay() + ":", old = keys.filter(x => typeof x === "string" && x.startsWith("kg:") && !x.startsWith(pre));
+    if (old.length) idb("images", "readwrite", st => { old.forEach(x => st.delete(x)); }).catch(() => {});
+    for (const key of keys.filter(x => typeof x === "string" && x.startsWith(pre))){
+      const k = key.slice(pre.length); if (kgData.has(k)) continue;
+      const png = await idb("images", "readonly", st => st.get(key));
+      if (png){ kgData.set(k, "data:image/png;base64," + png); kgMem.set(k, Promise.resolve({png})); paintCardGraphs(k.split("|")[0]); }
+    }
+  } catch (e) {}
+}
+setTimeout(kgLoadCache, 0);
+function fetchBig(asin, pre){ const k = asin + "|" + gRange; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, gRange, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
 /* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
 function cardGraphSrc(asin){ return kgData.get(asin + "|" + gRange) || keepaGraph(asin); }
 function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); }
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
-async function prePump(){
-  if (preBusy) return; preBusy = true;
+/* ヒットが決まった瞬間から、3冊ずつ同時に取りに行く。画面に出ているカードは先に回す（2026-12-20） */
+let preRun = 0;
+function prePump(){ while (preRun < 3 && preQ.length) { preRun++; preWorker().finally(() => { preRun--; }); } }
+function preQueueHits(){ if (gRange !== 365 || Date.now() < preStop) return; for (const p of photos) for (const b of p.books) if (b.asin && b.status === "done" && isHit(b) && !kgMem.has(b.asin + "|365") && !preQ.includes(b.asin)) preQ.push(b.asin); prePump(); }
+async function preWorker(){
   while (preQ.length){
     const asin = preQ.shift();
     if (gRange !== 365 || kgMem.has(asin + "|365") || Date.now() < preStop) continue;
     const r = await fetchBig(asin, true);
     if (r && (r.skip || r.nokey || r.err)){ kgMem.delete(asin + "|365"); preStop = Date.now() + (r.nokey ? 3600000 : 120000); preQ.length = 0; } // 券が少ない・キーなし → しばらく先取りを休む
   }
-  preBusy = false;
 }
 const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return; const a = e.target.dataset.asin; preObs.unobserve(e.target);
-  if (a && !preQ.includes(a)) { preQ.push(a); prePump(); }
-}), {threshold: 0.5}) : null;
+  if (a && !kgMem.has(a + "|365")) { const i = preQ.indexOf(a); if (i >= 0) preQ.splice(i, 1); preQ.unshift(a); prePump(); } // 画面に近いカードは列の先頭へ
+}), {rootMargin: "1200px 0px"}) : null;
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
   gi.src = keepaGraph(asin, true); note.textContent = "ランキングの線を読み込み中…";
@@ -1282,7 +1301,7 @@ function renderAll(){
   if (anc && anc.isConnected && anc.closest("#list")){ const d = anc.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) window.scrollBy(0, d); }
 }
 function renderAllInner(){
-  saveSoon();
+  saveSoon(); preQueueHits();
   const all = photos.flatMap(p => p.books);
   $("#sBooks").textContent = all.length;
   $("#sFound").textContent = all.filter(b => b.status === "done").length;
