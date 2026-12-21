@@ -750,13 +750,13 @@ const restored = (async () => {
 /* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
 const photoLoading = new Map();
 async function loadOnePhoto(p){
-  let blob = null;
+  let blob = null, fromDrive = false;
   if (db){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
   for (let k = 0; !blob && p.backedUp && k < 3; k++){ // ドライブの控えから取る（失敗したら2回までやり直す）
-    try { const b64 = await call("loadBackupPhoto", p.id); if (b64) blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); } catch (e) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
+    try { const b64 = await call("loadBackupPhoto", p.id); if (b64){ blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); fromDrive = true; } } catch (e) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
   }
   if (!blob) return false;
-  if (db && p.backedUp){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, p.id)).catch(() => {}); } catch (e) {} } // 次からはこのスマホの中から読む
+  if (db && fromDrive){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, p.id)).catch(() => {}); } catch (e) {} } // ドライブから取った写真は、次からこのスマホの中から読む
   let img; try { img = await loadImage(blob); } catch { return false; }
   p.url = img.src; p.cv = img; // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
   p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
