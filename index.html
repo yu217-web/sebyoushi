@@ -410,8 +410,8 @@ const API = (() => {
 /* 本を調べる・読み取るなどは Cloudflare の新しいサーバーへ（速い）。写真の保存・設定などは今までどおり Google へ。
  * 新しいサーバーにつながらないときは、自動で Google に切り替える（2026-12-21） */
 const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
-const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel"]);
-const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel"]); // Google には無い（新しいサーバーだけ）
+const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind"]);
+const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind"]); // Google には無い（新しいサーバーだけ）
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 const call = (fn, ...args) => IN_GAS
   ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
@@ -1340,6 +1340,69 @@ function srvFallback(p){
   delete p.jid; p.srvDone = true; p.srv = null; p.tiles.forEach(t => { if (!p.books.length) t.done = false; }); p.read = p.tiles.filter(t => t.done).length;
   srvFinishLocal(p);
 }
+
+/* ---------- 国会図書館のデータの取り込み（アドレスの最後に ?ndl を付けて開く。パソコン用）（2026-12-21） ----------
+ * デスクトップの ndl_import フォルダの3つのファイル（ISBNのある本・1冊1行）を選ぶと、新しいサーバーに2000冊ずつ送る。
+ * 途中で止まっても、同じファイルを選び直せば続きから送る。 */
+function ndlPanel(){
+  if (document.getElementById("ndlBox")) return;
+  const d = document.createElement("div"); d.id = "ndlBox";
+  d.style.cssText = "background:#e8f4ff;border:2px solid #1971c2;border-radius:12px;padding:14px;margin:10px;font-size:15px;line-height:1.7";
+  d.innerHTML = "<b>国会図書館のデータの取り込み</b><br>① 下の「ファイルを選択」で、デスクトップの「ndl_import」フォルダの3つのファイルを全部選ぶ<br>② 「取り込み開始」を押す<br>③ 終わるまでこの画面を開いたままにする（1時間くらい。途中で閉じても、もう一度選べば続きから）<br>" +
+    '<input type="file" id="ndlF" multiple accept=".gz" style="margin:8px 0"><br><button id="ndlGo" style="font-size:16px;padding:8px 16px;border-radius:8px;border:0;background:#1971c2;color:#fff;font-weight:700">取り込み開始</button><div id="ndlS" style="margin-top:8px;white-space:pre-wrap"></div>';
+  (document.querySelector("main") || document.body).prepend(d);
+  const st = t => { document.getElementById("ndlS").textContent = t; };
+  document.getElementById("ndlGo").onclick = async () => {
+    const files = [...document.getElementById("ndlF").files].filter(f => /^ndl_0\d\.tsv\.gz$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
+    if (!files.length){ alert("ndl_import フォルダの ndl_01〜03 のファイルを選んでください"); return; }
+    document.getElementById("ndlGo").disabled = true;
+    try { await call("ndlSetup"); } catch (e){ st("サーバーにつながりません：" + (e.message || e)); document.getElementById("ndlGo").disabled = false; return; }
+    const t0 = Date.now(); let sent = 0, skipped = 0;
+    for (const f of files){
+      const key = "ndl_done_" + f.name + "_" + f.size, skip = Number(localStorage.getItem(key) || 0);
+      const reader = f.stream().pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "", line = 0, batch = [], start = 0;
+      const pending = new Map(); let doneUpTo = skip; const finished = new Set();
+      const mark = () => { // 先頭から続けて終わったところまでを覚える（途中から再開するため）
+        const ends = [...finished].sort((a, b) => a - b); for (const e of ends){ const s0 = pending.get(e); if (s0 === doneUpTo){ doneUpTo = e; finished.delete(e); pending.delete(e); } else break; }
+        try { localStorage.setItem(key, String(doneUpTo)); } catch (e) {}
+      };
+      const send = async (lines, s0, e0) => {
+        for (let k = 0; ; k++){
+          try { await call("ndlPut", lines); break; }
+          catch (e){ if (k >= 6) throw e; await new Promise(r => setTimeout(r, 3000 * (k + 1))); }
+        }
+        sent += lines.length; finished.add(e0); mark();
+        const sec = (Date.now() - t0) / 1000;
+        st(f.name + "：" + doneUpTo.toLocaleString() + "冊まで送信済み\n合計 " + (sent + skipped).toLocaleString() + " / 約3,316,000冊（" + Math.round((sent + skipped) / 33160) + "%）\n" + Math.round(sent / Math.max(1, sec)) + "冊/秒・経過 " + Math.round(sec / 60) + "分");
+      };
+      const running = new Set();
+      const flush = async () => {
+        if (!batch.length) return;
+        const lines = batch, s0 = start, e0 = line; batch = []; start = line;
+        pending.set(e0, s0);
+        const p = send(lines, s0, e0).finally(() => running.delete(p)); running.add(p);
+        if (running.size >= 4) await Promise.race(running);
+      };
+      for (;;){
+        const {done, value} = await reader.read();
+        if (value) buf += value;
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0){
+          const ln = buf.slice(0, i); buf = buf.slice(i + 1);
+          if (line < skip){ line++; start = line; skipped++; continue; }
+          batch.push(ln); line++;
+          if (batch.length >= 2000) await flush();
+        }
+        if (done){ if (buf){ batch.push(buf); line++; } await flush(); break; }
+      }
+      await Promise.all(running);
+    }
+    let n = "?"; try { n = (await call("ndlStat")).n.toLocaleString(); } catch (e) {}
+    st("取り込みが終わりました。サーバーの本の数：" + n + "冊");
+  };
+}
+if (/[?&]ndl(=|&|$)/.test(location.search)) setTimeout(() => { restored.then(ndlPanel); }, 300);
 
 function checkDone(p){ if (!p.t1 && !p.tiling && p.read >= p.tiles.length && p.pendingLook === 0 && !p.books.some(b => b.status === "pricing" || b._inPrice)){ p.t1 = Date.now(); } }
 
