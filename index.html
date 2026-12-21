@@ -407,13 +407,23 @@ const API = (() => {
   window.addEventListener("hashchange", () => { if (/[#&]k=/.test(location.hash)) location.reload(); });
   return {k, u};
 })();
+/* 本を調べる・読み取るなどは Cloudflare の新しいサーバーへ（速い）。写真の保存・設定などは今までどおり Google へ。
+ * 新しいサーバーにつながらないときは、自動で Google に切り替える（2026-12-21） */
+const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
+const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase"]);
+const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 const call = (fn, ...args) => IN_GAS
   ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
   : (async () => {
       if (!API.k || !API.u){ showPair(); throw new Error("このスマホはまだつながっていません"); }
       let r;
-      for (let i = 0; i < 3; i++){ // 通信の一時的な失敗は少し待って2回までやり直す
-        try { r = await fetch(API.u, {method: "POST", body: JSON.stringify({k: API.k, f: fn, a: args})}); break; }
+      const body = JSON.stringify({k: API.k, f: fn, a: args});
+      if (CF_FUNCS.has(fn) && cfOn()){
+        try { r = await fetch(CF_URL, {method: "POST", body}); if (r.status >= 500) r = null; } catch (e){ r = null; }
+        if (r){ let j = null; try { j = await r.clone().json(); } catch (e) {} if (!j || j.e === "KEY_NG") r = null; } // 返事が読めない・鍵が違うときも Google で
+      }
+      if (!r) for (let i = 0; i < 3; i++){ // 通信の一時的な失敗は少し待って2回までやり直す
+        try { r = await fetch(API.u, {method: "POST", body}); break; }
         catch (e){ if (i === 2) throw new Error("通信できませんでした（電波を確認してください）"); await new Promise(z => setTimeout(z, 1500 * (i + 1))); }
       }
       let j; try { j = await r.json(); } catch (e){ throw new Error("サーバーの返事を読めませんでした（" + r.status + "）"); }
