@@ -1065,7 +1065,7 @@ function overlap(a, b){
 
 /* 候補から選んだ本で、価格を調べ直す */
 async function chooseCand(b, c){
-  b.chosen = true; b.showCands = false; b.pinned = true; // 調べ直している間も一覧から消さない
+  b.chosen = true; b.showCands = false; b.pinned = true; delete b.edCheck; // 調べ直している間も一覧から消さない
   if (c.asin === b.asin && b.status === "done"){ renderAll(); return; }
   // カードは今の形のまま「確認中」を出す（縮めると画面がずれるため）
   delete b.sell; // 別の本に変えたら、入れた出品価格は消す
@@ -1131,7 +1131,7 @@ async function doReread(b){
 async function lookup(p, books){
   try {
     const res = await call("lookupBooks", books.map(b => ({id: b.id, t: b.t, a: b.a, p: b.pub, v: b.v, k: b.k || "", c: b.conf, m: b._manual ? 1 : 0})), {noPrice: true});
-    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; delete b.numVar; Object.assign(b, r); if (r.asin && r.genre === undefined) fillGenresSoon(); // 記憶から出した本でジャンルがないときは、あとでまとめて取る
+    for (const r of res){ const b = books.find(x => x.id === r.id); if (!b) continue; delete b.cands; delete b.variant; delete b.edCheck; delete b.error; delete b.tooShort; delete b.weak; delete b.notBook; delete b.numVar; Object.assign(b, r); if (r.asin && r.genre === undefined) fillGenresSoon(); // 記憶から出した本でジャンルがないときは、あとでまとめて取る
       if (r.found){ PRICE_FIELDS.forEach(k => delete b[k]); b.status = "pricing"; } else { b.status = r.error ? "error" : "notfound"; if (!r.error) b._rs2 = true; } }
     queuePrice(books.filter(b => b.status === "pricing"));
     books.forEach(b => { if (!b.costManual && b.asin) b.cost = autoCost(b); });
@@ -1714,7 +1714,7 @@ function updateCard(b){
     : b.status !== "done" ? "検索中" : b.verified ? "照合済み"
     : ((b.cands && b.cands.length > 1 && !b.chosen) || titleMatch(b.t, b.title) < 0.6 || weakTitle(b) || shortRead(b) || maybeMerged(b)) ? "要確認" : "読取OK";
   const confCls = {"読取OK": "bh2", "照合済み": "bh2", "要確認": "bm", "見つからず": "bl", "検索失敗": "bl", "検索中": "bh2", "価格取得待ち": "bm"}[conf];
-  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (b.status === "notfound" ? "ヒット・巻数を確認" : !mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : onlyAcc(b) ? "ヒット・中古は「可」だけ" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : b.rank == null ? "ヒット・ランキングなし" : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
+  let html = '<div class="meta"><span class="badge ' + (hit ? "bh" : confCls) + '">' + (hit ? (b.status === "notfound" ? "ヒット・巻数を確認" : !mainHit(b) ? "ヒット・候補に利益商品あり" : noSeller(b) ? "ヒット・中古出品者なし" : onlyAcc(b) ? "ヒット・中古は「可」だけ" : noData(b) ? "ヒット・データなし" + (b.error ? "（取得中）" : "") : b.rank == null ? "ヒット・ランキングなし" : "ヒット") : (noSeller(b) ? "中古出品者なし" : conf)) + "</span>" + (b.edCheck && b.asin ? '<span class="badge">版を確認（Amazonは「' + esc((String(b.title || "").match(/(改訂新版|改訂版|改訂|新装版|新版|増補版|増補|完全版|決定版|第\d+版)/) || ["改訂版"])[0]) + '」だけ）</span>' : "") + (b.verified ? '<span class="badge bv">✓ バーコード確認済み</span>' : "") + "<span>" + esc(where) + "</span></div>";
   el._html = null;
   if (b.status === "looking"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.t) + '</div><div class="note"><span class="spinner"></span>' + (b.splitting ? "1冊ずつに分けて読み直しています…" : "Amazonで検索中…") + '</div>'; return; }
   if (b.status === "pricing"){ el._body.innerHTML = html + '<div class="ttl">' + esc(b.title || b.t) + '</div><div class="note"><span class="spinner"></span>価格を調べています…</div>'; return; }
