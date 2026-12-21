@@ -1168,8 +1168,9 @@ const rankOut = x => !!(x && S.rank > 0 && x.rank != null && x.rank > S.rank);
 function queuePrice(books){
   for (const b of books){
     if (!b._job && !b._forcePrice && rankOut(b) && !b.updating){ b.noPriceRank = true; if (b.status === "pricing") b.status = "done"; continue; }
+    if (!b._job && !b._forcePrice && b.asin && b.title && !b.updating && weakTitle(b)){ b.noPriceWeak = true; if (b.status === "pricing") b.status = "done"; continue; } // 書名が合わない本（ヒットにしない本）も値段を調べない（2026-12-22）
     if (b._job && rankOut(b._job.c)){ b._job.c._q = false; continue; }
-    if (b.asin && photos.includes(b.photo) && !priceQ.includes(b)){ delete b.noPriceRank; priceQ.push(b); b._inPrice = true; b.photo.t1 = null; } }
+    if (b.asin && photos.includes(b.photo) && !priceQ.includes(b)){ delete b.noPriceRank; delete b.noPriceWeak; priceQ.push(b); b._inPrice = true; b.photo.t1 = null; } }
   pumpPrice();
 }
 function takePrice(max, fromEnd){
@@ -1820,7 +1821,8 @@ function updateCard(b){
   html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + rrNote(b) + shortHtml + weakHtml + mergedHtml + candHtml +
     (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
     '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
-    (b.noPriceRank ? '<div class="merged">ランクが設定（' + S.rank.toLocaleString("ja-JP") + '位）より下なので、値段は調べていません。<button class="pricenow">値段を調べる</button></div>' : "") +
+    (b.noPriceRank ? '<div class="merged">ランクが設定（' + S.rank.toLocaleString("ja-JP") + '位）より下なので、値段は調べていません。<button class="pricenow">値段を調べる</button></div>'
+      : b.noPriceWeak && b.priceUsed == null && b.priceNew == null ? '<div class="merged">書名が合わないので、値段は調べていません。<button class="pricenow">値段を調べる</button></div>' : "") +
     '<div class="grid"><div class="box profit' + pc(pNo) + '" style="grid-column:1/-1"><span>利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : sellBasisText(b) + "で計算") + '）</span><b>' + yen(pNo) + "</b></div>" +
     '<div class="box"><span>中古（可以外の最安）</span><b>' + yen(b.priceUsedNoAcc) + '</b></div>' + (newIsCheapest(b) ? '<div class="box newlow"><span>新品（最安）</span><b>' : '<div class="box"><span>新品</span><b>') + yen(b.priceNew) + "</b></div></div>" +
     '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + "</div>" +
@@ -1833,7 +1835,8 @@ function updateCard(b){
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
   el._html = html;
   el._body.innerHTML = html;
-  const pn = el._body.querySelector(".pricenow"); if (pn) pn.onclick = () => { b._forcePrice = true; delete b.noPriceRank; b.status = "pricing"; queuePrice([b]); renderAll(); saveSoon(); };
+  if (b.noPriceWeak && b.asin && b.status === "done" && !weakTitle(b)){ delete b.noPriceWeak; b.status = "pricing"; queuePrice([b]); saveSoon(); } // 候補を選んだ・バーコードで照合した → 値段を調べる
+  const pn = el._body.querySelector(".pricenow"); if (pn) pn.onclick = () => { b._forcePrice = true; delete b.noPriceRank; delete b.noPriceWeak; b.status = "pricing"; queuePrice([b]); renderAll(); saveSoon(); };
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
