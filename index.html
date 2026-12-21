@@ -410,7 +410,8 @@ const API = (() => {
 /* 本を調べる・読み取るなどは Cloudflare の新しいサーバーへ（速い）。写真の保存・設定などは今までどおり Google へ。
  * 新しいサーバーにつながらないときは、自動で Google に切り替える（2026-12-21） */
 const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
-const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase"]);
+const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel"]);
+const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel"]); // Google には無い（新しいサーバーだけ）
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 const call = (fn, ...args) => IN_GAS
   ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
@@ -422,6 +423,7 @@ const call = (fn, ...args) => IN_GAS
         try { r = await fetch(CF_URL, {method: "POST", body}); if (r.status >= 500) r = null; } catch (e){ r = null; }
         if (r){ let j = null; try { j = await r.clone().json(); } catch (e) {} if (!j || j.e === "KEY_NG") r = null; } // 返事が読めない・鍵が違うときも Google で
       }
+      if (!r && CF_ONLY.has(fn)) throw new Error("新しいサーバーにつながりませんでした");
       if (!r) for (let i = 0; i < 3; i++){ // 通信の一時的な失敗は少し待って2回までやり直す
         try { r = await fetch(API.u, {method: "POST", body}); break; }
         catch (e){ if (i === 2) throw new Error("通信できませんでした（電波を確認してください）"); await new Promise(z => setTimeout(z, 1500 * (i + 1))); }
@@ -643,7 +645,7 @@ async function uploadPhoto(p){
 function snapshot(){
   return {
     v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
-    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null})),
+    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null, jid:p.jid||null, srvDone:!!p.srvDone})),
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
 }
@@ -721,6 +723,7 @@ const restored = (async () => {
     cur = photos.filter(p => p.shelf === shelfNo).pop() || photos.find(p => p.id === st.curId) || photos[photos.length-1] || null;
     let resumed = 0;
     for (const p of photos){
+      if (p.jid && !p.srvDone){ p.t1 = null; continue; } // サーバーが続きをやっている写真は、結果を取りに行くだけ
       // 途中で止まっていた価格検索だけ続ける（終わっている本の価格は前回のまま）
       p.books.forEach(b => { if (b.status === "error"){ b.status = "looking"; delete b._retried; } });
       p.books.forEach(b => { // 一部しか読めなかった本の、書名が合わない当て推量の結果は外す（2026-12-17・1回だけ）
@@ -755,6 +758,7 @@ const restored = (async () => {
   finally {
     restoring = false; paintShelfBar(); renderAll(); pump(); paintSaveStat();
     if (st) loadRestoredPhotos();
+    pollJobsSoon(300);
   }
 })();
 /* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
@@ -770,7 +774,7 @@ async function loadOnePhoto(p){
   let img; try { img = await loadImage(blob); } catch { return false; }
   p.url = img.src; p.cv = img; // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
   p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
-  for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける
+  if (!(p.jid && !p.srvDone)) for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける（サーバーが読んでいる写真は待つ）
   if (!p.backedUp) uploadPhoto(p);
   renderAll(); pump();
   return true;
@@ -851,7 +855,7 @@ const SHRINK = 0.5;
  * 読み終わった写真は、canvas ではなく、ふつうの画像（JPEG）として持つ。画像はiPhoneが必要なときに読み直せるので消えない */
 function canvasOk(c){ try { if (!c || c.width < 2) return false; const d = c.getContext("2d").getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[3] > 0; } catch (e) { return false; } }
 function shrinkPhoto(p){
-  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || p.tiling || !p.tiles.every(t => t.done)) return;
+  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || p.tiling || (!p.tiles.every(t => t.done) && !(p.jid && p.srv === "wait"))) return;
   p.shrinking = true; const big = p.cv;
   let c = document.createElement("canvas"); c.width = Math.round(p.w * SHRINK); c.height = Math.round(p.h * SHRINK);
   try { c.getContext("2d").drawImage(big, 0, 0, c.width, c.height); } catch (e) {}
@@ -892,7 +896,8 @@ async function addPhoto(file){
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
   p.tiles = tiles; p.tiling = false; p.banded = tiles.some(t => t.band);
   if (!photos.includes(p)) return; // 区切っている間に消された
-  tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
+  if (srvOn()) submitJob(p).then(ok => { if (!ok && photos.includes(p)){ p.tiles.forEach(t => { if (!t.done) readQ.push(tag(p, () => readTile(p, t))); }); pump(); renderAll(); } });
+  else tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
   pump(); renderAll(); warnLowCredit();
   savePhotoImage(p); // 写真の保存は読み取りと同時に進める（保存を待ってから読み始めると遅い）
 }
@@ -960,6 +965,7 @@ async function deleteShelf(n){
   const ps = photos.filter(p => p.shelf === n); if (!ps.length) return;
   if (!confirm("「" + shelfName(n) + "」の写真" + ps.length + "枚と結果を消しますか？\n元に戻せません。（今日の仕入れの冊数・見込み利益は残ります）")) return;
   const ids = ps.map(p => p.id);
+  const jids = ps.filter(p => p.jid && !p.srvDone).map(p => p.jid); if (jids.length) call("jobCancel", jids).catch(() => {}); // サーバーで進んでいる仕事も止める（料金をかけない）
   for (let i = photos.length - 1; i >= 0; i--) if (photos[i].shelf === n) photos.splice(i, 1);
   dropGone();
   if (cur && ids.includes(cur.id)) cur = null; if (selected && ids.includes(selected.photo && selected.photo.id)) selected = null;
@@ -985,13 +991,17 @@ function pump(){
   if (rrQ.length) pumpReread();
 }
 
-async function readTile(p, t){
-  if (!p.tRead0) p.tRead0 = Date.now();
+function tileJpeg(p, t){
   const c = document.createElement("canvas");
   const sc = Math.min(1, 1568 / Math.max(t.w, t.h));
   c.width = Math.round(t.w*sc); c.height = Math.round(t.h*sc);
   drawPart(c.getContext("2d"), p, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
   const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+  const out = {b64, w: c.width, h: c.height}; c.width = 1; c.height = 1; return out;
+}
+async function readTile(p, t){
+  if (!p.tRead0) p.tRead0 = Date.now();
+  const tj = tileJpeg(p, t), b64 = tj.b64, c = {width: tj.w, height: tj.h};
   let found = [];
   try { found = await call("readTile", b64, modelOf(p), {top: t.y <= 0, bottom: t.y + t.h >= p.h - 1, w: c.width, h: c.height}); }
   catch (e) {
@@ -1252,6 +1262,85 @@ function titleMatch(read, title){
   const r = n(read), a = n(strip(title)), m = n(first(read)), am = n(first(strip(title)));
   return Math.max(rec(r, a), m.length >= 3 ? 0.9 * rec(m, a) : 0, am.length >= 3 ? 0.9 * rec(am, r) : 0);
 }
+/* ---------- サーバーで最後まで進める（画面を閉じても続く）（2026-12-21） ----------
+ * 写真を撮ったら、段の区切りと区画の切り出しまではスマホでして、写真と区画を新しいサーバーに送る。
+ * 読み取り・検索・読み直し・価格はサーバーがやる。スマホは開いているときに結果を取りに行って画面に出す。
+ * 送れなかったとき・サーバーで止まったときは、今までどおりスマホで読む。 */
+const srvOn = () => { if (IN_GAS) return false; try { return localStorage.getItem("bbs_srv") !== "off"; } catch (e) { return true; } };
+const newJid = () => { const a = new Uint8Array(10); crypto.getRandomValues(a); return Array.from(a, x => (x % 36).toString(36)).join("") + Date.now().toString(36); };
+async function submitJob(p){
+  p.jid = newJid(); p.srv = "up"; renderAll();
+  try {
+    const tiles = p.tiles.map(t => { const j = tileJpeg(p, t); return {meta: {x: t.x, y: t.y, w: t.w, h: t.h, top: t.y <= 0, bottom: t.y + t.h >= p.h - 1, cw: j.w, ch: j.h, band: !!t.band}, b64: j.b64}; });
+    const ow = p.cv.naturalWidth || p.cv.width, oh = p.cv.naturalHeight || p.cv.height;
+    const c = document.createElement("canvas"); c.width = ow; c.height = oh; c.getContext("2d").drawImage(p.cv, 0, 0);
+    const photo = c.toDataURL("image/jpeg", 0.82).split(",")[1]; c.width = 1; c.height = 1;
+    const meta = {tiles: tiles.map(t => t.meta), pw: p.w, ph: p.h, ow, oh, model: modelOf(p), reread: S.reread !== false};
+    let ok = false;
+    for (let i = 0; i < 3 && !ok; i++){
+      try { await call("jobSubmit", p.jid, meta, photo, tiles.map(t => t.b64)); ok = true; }
+      catch (e){ if (i < 2) await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
+    }
+    if (!ok || !photos.includes(p)){ delete p.jid; p.srv = null; renderAll(); return false; }
+    p.srv = "wait"; p.tRead0 = Date.now(); saveNow(); saveSoon(); renderAll(); pollJobsSoon(3000);
+    shrinkPhoto(p); // 送ったので、スマホの写真は小さくしてメモリを空ける
+    return true;
+  } catch (e) { delete p.jid; p.srv = null; renderAll(); return false; }
+}
+let pollTimer = null, polling = false;
+function pollJobsSoon(ms){ clearTimeout(pollTimer); pollTimer = setTimeout(pollJobs, ms == null ? 3000 : ms); }
+async function pollJobs(){
+  pollTimer = null; if (polling) return pollJobsSoon(1000);
+  const ps = photos.filter(p => p.jid && !p.srvDone && p.srv !== "up");
+  if (!ps.length) return;
+  polling = true; let res = null;
+  try { res = await call("jobGet", ps.map(p => p.jid)); } catch (e) { res = null; }
+  polling = false;
+  if (res){ for (const p of ps){ const r = res[p.jid]; if (r && photos.includes(p)) adoptJob(p, r); } renderAll(); saveSoon(); }
+  if (photos.some(p => p.jid && !p.srvDone)) pollJobsSoon(document.visibilityState === "visible" ? 3000 : 20000);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && photos.some(p => p.jid && !p.srvDone)) pollJobsSoon(200); });
+/* サーバーの結果を画面の本に入れる。自分で選んだ本・自分で入れた仕入れ値はそのまま */
+function adoptJob(p, r){
+  if (r.state === "missing"){ srvFallback(p); return; }
+  const bySid = new Map(p.books.filter(b => b.sid).map(b => [b.sid, b])), seen = new Set();
+  for (const sb of (r.books || [])){
+    seen.add(sb.sid); let b = bySid.get(sb.sid);
+    if (!b){ b = {id: "b" + (++seq), photo: p, cost: S.cost}; p.books.push(b); }
+    else if (b.chosen || b.updating || b._manual || b.verified) continue;
+    for (const k of (b._sk || [])) if (!(k in sb)) delete b[k]; // サーバーで消えた項目（候補など）を消す
+    Object.assign(b, sb); b._sk = Object.keys(sb);
+    if (!b.costManual && b.asin) b.cost = autoCost(b);
+  }
+  for (let i = p.books.length - 1; i >= 0; i--){ const b = p.books[i]; if (b.sid && !seen.has(b.sid) && !b.chosen && !b._manual){ if (b.el){ b.el.remove(); b.el = null; } p.books.splice(i, 1); } }
+  (r.tdone || []).forEach(i => { if (p.tiles[i]) p.tiles[i].done = true; });
+  p.read = p.tiles.filter(t => t.done).length;
+  if (r.state === "done" || r.state === "error"){
+    p.srvDone = true; p.srv = null;
+    if (r.tReadEnd && p.read >= p.tiles.length) p.tReadEnd = r.tReadEnd;
+    if (r.nocredit && !noCredit){ noCredit = true; creditBanner(r.nocredit + "（チャージすると自動で続きを読み始めます）", "#c62828", "#fff", true); startCreditWatch(); }
+    srvFinishLocal(p);
+    if (p.t1 && r.t1 && p.tiles.every(t => t.done)) p.t1 = Math.max(p.t0 + 1000, Math.min(p.t1, r.t1)); // かかった時間はサーバーが終わった時刻で
+    fillGenresSoon();
+  }
+}
+/* サーバーで読めなかった区画・調べられなかった本は、スマホで続ける */
+function srvFinishLocal(p){
+  const left = p.tiles.filter(t => !t.done);
+  if (left.length && p.cv) left.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
+  else if (left.length) ensurePhoto(p);
+  const again = p.books.filter(b => b.status === "error" || b.status === "looking");
+  again.forEach(b => { b.status = "looking"; delete b._retried; });
+  for (let i = 0; i < again.length; i += 20){ const part = again.slice(i, i + 20); p.pendingLook++; lookQ.push(tag(p, () => lookup(p, part))); }
+  const priceNg = p.books.filter(b => b.asin && b.status === "pricing"); if (priceNg.length) queuePrice(priceNg);
+  checkDone(p); if (!left.length) shrinkPhoto(p);
+  pump();
+}
+function srvFallback(p){
+  delete p.jid; p.srvDone = true; p.srv = null; p.tiles.forEach(t => { if (!p.books.length) t.done = false; }); p.read = p.tiles.filter(t => t.done).length;
+  srvFinishLocal(p);
+}
+
 function checkDone(p){ if (!p.t1 && !p.tiling && p.read >= p.tiles.length && p.pendingLook === 0 && !p.books.some(b => b.status === "pricing" || b._inPrice)){ p.t1 = Date.now(); } }
 
 /* ---------- profit ---------- */
@@ -1360,7 +1449,7 @@ function paintTabs(){
   for (const p of shelfPhotos(curViewShelf())){ // 写真のタブは表示中の棚の分だけ
     const hits = p.books.filter(b => hitB(b)).length;
     const allRead = p.tiles.every(t => t.done);
-    const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (p.tiling ? "準備中" : allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
+    const st = p.t1 ? "✓ " + ((p.t1-p.t0)/1000).toFixed(0) + "秒" : '<span class="spinner"></span>' + (p.tiling ? "準備中" : p.srv === "up" ? "送信中" : (p.jid && !p.srvDone && !p.read) ? "サーバー待ち" : allRead ? "価格確認中" : p.read + "/" + p.tiles.length);
     const b = document.createElement("button"); b.className = "tab" + (p === cur ? " on" : "");
     b.innerHTML = photoLabel(p) + "<small>" + st + "・ヒット" + hits + "</small>";
     b.onclick = () => { cur = p; selected = null; if (filter === "shelf" && p.shelf !== curViewShelf()){ gotoShelf(p.shelf); return; } renderAll(); }; box.append(b);
@@ -1407,6 +1496,8 @@ function stageFor(p, many){
 // 写真1枚ぶんの説明（進み具合・結果・読み直しボタン）
 function photoInfo(p){
   const hits = p.books.filter(b => hitB(b)).length;
+  if (p.srv === "up") return '<span class="spinner"></span>' + photoLabel(p) + '：写真をサーバーに送っています…<b>送り終わるまで画面を閉じないでください</b>';
+  if (p.jid && !p.srvDone && !p.t1) return '<span class="spinner"></span>' + photoLabel(p) + '：サーバーで処理中（読み取り ' + p.read + '/' + p.tiles.length + '区画・' + p.books.length + '冊）。<b>画面を閉じても最後まで進みます。</b>開いたときに結果が出ます。';
   if (!p.url) return '<span class="spinner"></span>' + photoLabel(p) + '：棚の写真を読み込んでいます…（本と価格は前回のまま表示しています）';
   // 進み具合（どこで時間がかかっているか分かるように、段階ごとに数と時間を出す）
   const sec = t => Math.round((t - p.t0) / 1000) + "秒";
