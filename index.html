@@ -747,24 +747,38 @@ const restored = (async () => {
     if (st) loadRestoredPhotos();
   }
 })();
-/* 写真を裏で読み込む（4枚ずつ並行）。読み込めた写真から棚の画像・背表紙の切り抜きが出る */
+/* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
+const photoLoading = new Map();
+async function loadOnePhoto(p){
+  let blob = null;
+  if (db){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
+  for (let k = 0; !blob && p.backedUp && k < 3; k++){ // ドライブの控えから取る（失敗したら2回までやり直す）
+    try { const b64 = await call("loadBackupPhoto", p.id); if (b64) blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); } catch (e) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
+  }
+  if (!blob) return false;
+  if (db && p.backedUp){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, p.id)).catch(() => {}); } catch (e) {} } // 次からはこのスマホの中から読む
+  let img; try { img = await loadImage(blob); } catch { return false; }
+  p.url = img.src; p.cv = img; // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
+  p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
+  for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける
+  if (!p.backedUp) uploadPhoto(p);
+  renderAll(); pump();
+  return true;
+}
+function ensurePhoto(p){
+  if (!p || p.cv) return Promise.resolve(!!p);
+  if (!photoLoading.has(p)) photoLoading.set(p, loadOnePhoto(p).catch(() => false).finally(() => photoLoading.delete(p)));
+  return photoLoading.get(p);
+}
+function nextPhotoToLoad(){
+  const left = photos.filter(p => !p.cv && !photoLoading.has(p) && !p._loadFail);
+  if (!left.length) return null;
+  const v = curViewShelf();
+  return left.find(p => p === cur) || left.find(p => p.shelf === v) || left.slice().sort((a, b) => Math.abs((a.shelf | 0) - (v | 0)) - Math.abs((b.shelf | 0) - (v | 0)))[0];
+}
 async function loadRestoredPhotos(){
-  const todo = photos.filter(p => !p.cv);
-  const one = async p => {
-    let blob = null;
-    if (db){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
-    if (!blob && p.backedUp){
-      try { const b64 = await call("loadBackupPhoto", p.id); if (b64) blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); } catch (e) {}
-    }
-    if (!blob) return;
-    let img; try { img = await loadImage(blob); } catch { return; }
-    p.url = img.src; p.cv = img; // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
-    p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
-    for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける
-    if (!p.backedUp) uploadPhoto(p);
-    renderAll(); pump();
-  };
-  for (let i = 0; i < todo.length; i += 4) await Promise.all(todo.slice(i, i + 4).map(one));
+  const worker = async () => { for (let p; (p = nextPhotoToLoad()); ){ const ok = await ensurePhoto(p); if (!ok) p._loadFail = true; } };
+  await Promise.all([worker(), worker(), worker()]);
 }
 function showInfo(t, stay){ const b = $("#banner"); b.textContent = t; b.style.display = "block"; b.style.background = "#e3f1eb"; b.style.color = "#1f6b52"; if (!stay) setTimeout(() => { if (b.textContent === t) hideBanner(); }, 10000); }
 
@@ -1352,7 +1366,7 @@ function stageFor(p, many){
   let el = stageEls.get(p.id);
   if (!el){ el = document.createElement("div"); el.className = "stage"; el.innerHTML = '<img alt=""><svg preserveAspectRatio="none"></svg><span class="stlabel"></span>'; stageEls.set(p.id, el); }
   el.style.aspectRatio = p.w + " / " + p.h; // 写真がまだ読み込めていなくても場所を取っておく
-  el.querySelector(".stlabel").textContent = photoLabel(p); el.querySelector(".stlabel").hidden = !many;
+  el.querySelector(".stlabel").textContent = photoLabel(p) + (p.url ? "" : (p._loadFail ? "（写真を読み込めませんでした）" : "（写真を読み込み中…）")); el.querySelector(".stlabel").hidden = !many && !!p.url;
   const img = el.querySelector("img"), svg = el.querySelector("svg");
   img.decoding = "async"; // 大きい写真の表示で画面を止めない
   if (!p.url){ if (img.getAttribute("src")) img.removeAttribute("src"); img.dataset.src = ""; }
@@ -1399,6 +1413,7 @@ function photoInfo(p){
 function paintViewer(){
   const list = viewerPhotos();
   if (!list.length){ $("#viewer").hidden = true; return; } $("#viewer").hidden = false;
+  if (!restoring) list.slice(0, 6).forEach(p => { if (!p.cv && !p._loadFail) ensurePhoto(p); }); // 今見ている棚の写真は、順番を待たずにすぐ読む
   const box = $("#stages"), want = list.map(p => stageFor(p, list.length > 1));
   [...box.children].forEach(c => { if (!want.includes(c)) c.remove(); });
   want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
@@ -2046,7 +2061,7 @@ async function relocate(b, t){
 }
 function openLocator(b){
   startScan(b);
-  if (!b.photo.cv){ showInfo("棚の写真を読み込んでいます。少し待ってからもう一度押してください。"); return; }
+  if (!b.photo.cv){ showInfo("棚の写真を読み込んでいます…", true); const want = b; ensurePhoto(b.photo).then(ok => { hideBanner(); if (ok && want.photo.cv) openLocator(want); else showInfo("棚の写真を読み込めませんでした。電波のよいところで、もう一度押してください。"); }); return; }
   const p = b.photo; positions(p);
   $("#locTitle").textContent = b.title || b.t;
   $("#locWhere").textContent = b.row && b.row < 99
