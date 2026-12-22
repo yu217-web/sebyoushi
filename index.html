@@ -1229,7 +1229,7 @@ const rankOut = x => !!(x && S.rank > 0 && x.rank != null && x.rank > S.rank);
 function queuePrice(books){
   for (const b of books){
     if (!b._job && !b._forcePrice && rankOut(b) && !b.updating){ b.noPriceRank = true; if (b.status === "pricing") b.status = "done"; continue; }
-    if (!b._job && !b._forcePrice && b.asin && b.title && !b.updating && weakTitle(b)){ b.noPriceWeak = true; if (b.status === "pricing") b.status = "done"; continue; } // 書名が合わない本（ヒットにしない本）も値段を調べない（2026-12-22）
+    if (!b._job && !b._forcePrice && b.asin && b.title && !b.updating && labelLike_(b, b.title)){ b.noPriceWeak = true; if (b.status === "pricing") b.status = "done"; continue; } // 書名が合わない本（ヒットにしない本）も値段を調べない（2026-12-22）
     if (b._job && rankOut(b._job.c)){ b._job.c._q = false; continue; }
     if (b.asin && photos.includes(b.photo) && !priceQ.includes(b)){ delete b.noPriceRank; delete b.noPriceWeak; priceQ.push(b); b._inPrice = true; b.photo.t1 = null; } }
   pumpPrice();
@@ -1544,7 +1544,7 @@ function weakTitle(b, title){
   return !(similar && digitsOk && backOk);
 }
 function mainHit(b){
-  if (weakTitle(b)) return false;
+  if (labelLike_(b, b.title)) return false; // 棚の札だけはヒットにしない。書名が少し違う本は、利益が出ればヒット（カードに確認の印）（2026-12-23）
   if (S.noSellerHit && noData(b)) return !(S.rank > 0 && b.rank != null && b.rank > S.rank);
   if (S.noSellerHit && (noSeller(b) || onlyAcc(b))) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
   const pr = profitOf(b, sellPrice(b));
@@ -1887,7 +1887,7 @@ function updateCard(b){
     : (b.cands && b.cands.length > 1 ? '<button class="candagain">ほかの候補を見る（' + (b.cands.length - 1) + "）</button>" : "");
   if (b.updating) html += '<div class="note"><span class="spinner"></span>この本の価格を確認しています…</div>';
   const shortHtml = shortRead(b) ? '<div class="merged">背表紙から読めたのは「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」だけです。別の本に当たっている可能性があります。下の候補か、バーコードで確かめてください。</div>' : "";
-  const weakHtml = (!shortRead(b) && b.status === "done" && b.asin && weakTitle(b)) ? '<div class="merged">背表紙の書名「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」と、Amazonの本の書名が違うようです。別の本の可能性が高いので、ヒットから外しています。バーコードで照合すると、正しい本ならヒットに戻ります。</div>' : "";
+  const weakHtml = (!shortRead(b) && (b.status === "done" || b.status === "pricing") && b.asin && weakTitle(b)) ? '<div class="merged">背表紙の書名「' + esc([b.t, b.v].filter(Boolean).join(" ")) + '」と、Amazonの本の書名が少し違います。別の本かもしれないので、表紙の画像かバーコードで確かめてください。</div>' : "";
   html += '<div class="ttl">' + esc(b.title || b.t) + "</div>" + rrNote(b) + shortHtml + weakHtml + mergedHtml + candHtml +
     (hit ? '<div class="scanline"><button class="scancard' + (b.verified ? " done" : "") + '">' + (b.verified ? "✓ 照合済み（もう一度写す）" : "📷 バーコードを写して照合") + '</button><button class="scankb" title="番号を手入力">⌨</button></div>' : "") +
     '<div class="meta"><span>本 ' + (b.rank ? b.rank.toLocaleString("ja-JP") + "位" : "ランキングなし") + "</span><span>ASIN " + esc(b.asin) + "</span></div>" +
@@ -1905,7 +1905,7 @@ function updateCard(b){
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
   el._html = html;
   el._body.innerHTML = html;
-  if (b.noPriceWeak && b.asin && b.status === "done" && !weakTitle(b)){ delete b.noPriceWeak; b.status = "pricing"; queuePrice([b]); saveSoon(); } // 候補を選んだ・バーコードで照合した → 値段を調べる
+  if (b.noPriceWeak && b.asin && b.status === "done" && !labelLike_(b, b.title)){ delete b.noPriceWeak; b.status = "pricing"; queuePrice([b]); saveSoon(); } // 候補を選んだ・バーコードで照合した → 値段を調べる
   const pn = el._body.querySelector(".pricenow"); if (pn) pn.onclick = () => { b._forcePrice = true; delete b.noPriceRank; delete b.noPriceWeak; b.status = "pricing"; queuePrice([b]); renderAll(); saveSoon(); };
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
