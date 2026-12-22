@@ -1517,15 +1517,18 @@ function hitB(b){ return (b.status === "done" && isHit(b)) || !!volHit(b); }
  * 例：「WORLD CAR GUIDE MINI」→『The Economist』、「本の雑誌 2025 12」→『本の雑誌 2026年12月号』
  * Amazonの書名（副題の前）が背表紙に入っている、または一致度が高く、背表紙の数字（巻・年・号）もAmazonの書名にあるときだけ「同じ本」とみなす。
  * 候補を選んだ本・バーコードで照合した本は、いつも同じ本とみなす */
-function labelLike_(b){ // 棚の分類の札（例「倫理学・道徳」「政治学・政治史 戦争」）を本と読んでしまったもの（2026-12-23）
+function labelLike_(b, title){ // 棚の分類の札（例「倫理学・道徳」「政治学・政治史 戦争」）を本と読んでしまったもの（2026-12-23）
   if (b.a || b.pub || b.p || b.v) return false;
   const tk = String(b.t || "").normalize("NFKC").split(/[・･\s\/／,、]+/).filter(x => x);
-  return tk.length >= 2 && tk.length <= 4 && tk.every(x => x.length <= 6 && !/\d/.test(x));
+  if (!(tk.length >= 2 && tk.length <= 4 && tk.every(x => /^[\u4e00-\u9fff々]{1,4}$/.test(x)))) return false; // 短い漢字だけの言葉の組み合わせ
+  if (tk.some(x => /写真集|図鑑|辞典|事典|入門|全集|画集|作品集|大全|読本|講座|全書|年鑑|問題集|教本/.test(x))) return false; // 本の種類の言葉があれば本
+  const am = String(title || "").normalize("NFKC").replace(/^[\s「『【(（]+/, "");
+  return !tk.some(x => am.startsWith(x)); // 見つかった本の書名がその言葉で始まるなら本物
 }
 function weakTitle(b, title){
   if (b.chosen || b.verified) return false;
-  if (labelLike_(b)) return true;
   title = title || b.title; if (!title) return true;
+  if (labelLike_(b, title)) return true;
   const n = s => String(s || "").normalize("NFKC").replace(/[\s　・･:：\-ー－()（）「」『』【】\[\]、。,.!！?？'"＂“”…]/g, "").toLowerCase();
   const strip = x => String(x || "").replace(/[(（\[【][^)）\]】]*[)）\]】]/g, " ");
   const read = n(b.t), am = n(strip(title)), core = n(strip(title).split(/[:：]/)[0]);
