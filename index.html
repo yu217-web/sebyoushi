@@ -692,8 +692,8 @@ function paintSaveStat(){
     ? "⚠ ドライブに保存できていません（再試行中）" + (savedLocal ? "・端末には保存済み " + hm(savedLocal) : "")
     : (savedDrive ? "✓ 保存済み " + hm(savedDrive) : "保存中…") + (waiting ? "（写真" + waiting + "枚を送信中）" : "");
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden"){ saveNow(); if (dirty) saveDrive(); } });
-window.addEventListener("pagehide", saveNow);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden"){ saveView(); saveNow(); if (dirty) saveDrive(); } });
+window.addEventListener("pagehide", () => { saveView(); saveNow(); });
 
 /* 保存したデータを画面に戻す（本・価格はすぐ出す。写真はあとから埋める） */
 function applyState(st){
@@ -766,12 +766,32 @@ const restored = (async () => {
     }
   } catch (e) { /* 復元できなくても新しく使える */ }
   finally {
-    restoring = false; paintShelfBar(); renderAll(); pump(); paintSaveStat();
-    if (st) loadRestoredPhotos();
+    restoring = false;
+    if (st) restoreView();
+    paintShelfBar(); renderAll(); pump(); paintSaveStat();
+    if (st) { loadRestoredPhotos(); restoreScroll(); }
     pollJobsSoon(300);
   }
   if (!remoteOk) checkRemoteLater(st);
 })();
+/* 見ていた棚・タブ・画面の位置を覚えておき、開き直したときに戻す（2026-12-22） */
+let savedView = null;
+function saveView(){ try { localStorage.setItem("bbs_view", JSON.stringify({ viewShelf, filter, y: window.scrollY, at: Date.now() })); } catch (e) {} }
+function restoreView(){
+  try { savedView = JSON.parse(localStorage.getItem("bbs_view") || "null"); } catch (e) { savedView = null; }
+  if (!savedView || Date.now() - (savedView.at || 0) > 24 * 3600000) { savedView = null; return; }
+  if (["shelf", "hit", "hitall", "all", "bought"].includes(savedView.filter)) filter = savedView.filter;
+  if (savedView.viewShelf != null && shelfList().includes(savedView.viewShelf)) viewShelf = savedView.viewShelf;
+  list_reset(); paintFilters();
+}
+function restoreScroll(){
+  if (!savedView || !(savedView.y > 0)) return;
+  const y = savedView.y; let touched = false;
+  const stop = () => { touched = true; };
+  window.addEventListener("touchstart", stop, { once: true, passive: true }); window.addEventListener("wheel", stop, { once: true, passive: true });
+  // 写真が読み込まれると高さが変わるので、少しずつ何回か合わせる（自分で動かしたら、それ以上は合わせない）
+  [50, 300, 800, 1600, 3000].forEach(ms => setTimeout(() => { if (!touched) window.scrollTo(0, Math.min(y, document.documentElement.scrollHeight)); }, ms));
+}
 async function checkRemoteLater(st){
   let remote = null;
   for (let i = 0; i < 3; i++){
