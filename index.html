@@ -1543,8 +1543,13 @@ function weakTitle(b, title){
   const backOk = cd.every(d => rall.includes(d) || rall.some(e => String(Number(e)) === String(Number(d))) || (d.length === 4 && rall.some(e => e.length === 2 && d.endsWith(e))));
   return !(similar && digitsOk && backOk);
 }
+function weakKeep(b){ // 書名が少し違う本でも、背表紙の言葉のかたまり（3文字以上・数字だけではない）がAmazonの書名にそのままあればヒットにしてよい（2026-12-23）
+  const n = s => String(s || "").normalize("NFKC").replace(/[\s　・･:：\-ー－()（）「」『』【】\[\]、。,.!！?？'"＂“”…]/g, "").toLowerCase();
+  const am = n(b.title);
+  return String(b.t || "").normalize("NFKC").split(/[\s　]+/).map(n).some(x => x.length >= 3 && /[^0-9]/.test(x) && am.includes(x));
+}
 function mainHit(b){
-  if (labelLike_(b, b.title)) return false; // 棚の札だけはヒットにしない。書名が少し違う本は、利益が出ればヒット（カードに確認の印）（2026-12-23）
+  if (labelLike_(b, b.title)) return false; if (weakTitle(b) && !weakKeep(b)) return false; // 棚の札だけはヒットにしない。書名が少し違う本は、利益が出ればヒット（カードに確認の印）（2026-12-23）
   if (S.noSellerHit && noData(b)) return !(S.rank > 0 && b.rank != null && b.rank > S.rank);
   if (S.noSellerHit && (noSeller(b) || onlyAcc(b))) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
   const pr = profitOf(b, sellPrice(b));
