@@ -644,9 +644,12 @@ async function uploadPhoto(p){
   catch (e) { /* 次の保存のときにもう一度送る */ }
   finally { p.uploading = false; paintSaveStat(); }
 }
+/* このスマホの目印（どのスマホが保存したデータかを見分ける）（2026-12-22） */
+const DEV_ID = (() => { try { let d = localStorage.getItem("bbs_dev"); if (!d){ d = Math.random().toString(36).slice(2, 10); localStorage.setItem("bbs_dev", d); } return d; } catch (e) { return "x"; } })();
+let baseSavedAt = 0; // 開いたときのデータ（またはこのスマホで最後に保存したデータ）の時刻
 function snapshot(){
   return {
-    v: 1, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
+    v: 1, dev: DEV_ID, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
     photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null, jid:p.jid||null, srvDone:!!p.srvDone})),
     books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating") o[k] = b[k]; o.pid = p.id; return o; }))
   };
@@ -664,7 +667,7 @@ function saveSoon(){
 async function saveNow(){
   clearTimeout(saveTimer); saveTimer = null;
   if (restoring || !db) return;
-  try { await idb("state", "readwrite", st => st.put(snapshot(), "main")); savedLocal = new Date(); } catch (e) {}
+  try { const sn = snapshot(); await idb("state", "readwrite", st => st.put(sn, "main")); savedLocal = new Date(); } catch (e) {}
   paintSaveStat();
 }
 async function saveDrive(){
@@ -673,12 +676,12 @@ async function saveDrive(){
   if (driveBusy){ driveTimer = setTimeout(saveDrive, 3000); return; }
   if (!dirty) return;
   if (!remoteOk){ // 控えをまだ読めていない → 先に読めるか確かめる（読めないうちに上書きしない）
-    try { const j = await call("loadBackupState"); const r = j ? JSON.parse(j) : null; if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } remoteOk = true; }
+    try { const j = await call("loadBackupState"); const r = j ? JSON.parse(j) : null; if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } if (remoteIsNewer(r)){ openRemote(); return; } remoteOk = true; }
     catch (e) { driveTimer = setTimeout(saveDrive, 15000); return; }
   }
   dirty = false; driveBusy = true;
   photos.forEach(p => { if (!p.backedUp) uploadPhoto(p); });
-  try { await call("saveBackupState", JSON.stringify(snapshot())); savedDrive = new Date(); driveErr = false; }
+  try { const sn = snapshot(); await call("saveBackupState", JSON.stringify(sn)); savedDrive = new Date(); driveErr = false; baseSavedAt = Math.max(baseSavedAt, sn.savedAt); }
   catch (e) { driveErr = true; dirty = true; driveTimer = setTimeout(saveDrive, 15000); }
   driveBusy = false; paintSaveStat();
 }
@@ -697,6 +700,7 @@ window.addEventListener("pagehide", () => { saveView(); saveNow(); });
 
 /* 保存したデータを画面に戻す（本・価格はすぐ出す。写真はあとから埋める） */
 function applyState(st){
+  baseSavedAt = st.savedAt || 0;
     // 結果（本・価格）は保存したものをそのまま、すぐに出す。写真はあとから埋める
     for (const m of st.photos){
       photos.push(Object.assign({}, m, {url: null, cv: null, books: [], read: m.tiles.filter(t => t.done).length, looked: 0, pendingLook: 0}));
@@ -772,7 +776,7 @@ const restored = (async () => {
     if (st) { loadRestoredPhotos(); restoreScroll(); }
     pollJobsSoon(300);
   }
-  if (!remoteOk) checkRemoteLater(st);
+  if (!remoteOk) checkRemoteLater();
 })();
 /* 見ていた棚・タブ・画面の位置を覚えておき、開き直したときに戻す（2026-12-22） */
 let savedView = null;
@@ -792,19 +796,34 @@ function restoreScroll(){
   // 写真が読み込まれると高さが変わるので、少しずつ何回か合わせる（自分で動かしたら、それ以上は合わせない）
   [50, 300, 800, 1600, 3000].forEach(ms => setTimeout(() => { if (!touched) window.scrollTo(0, Math.min(y, document.documentElement.scrollHeight)); }, ms));
 }
-async function checkRemoteLater(st){
-  let remote = null;
+/* ドライブの控えが「別のスマホで、こちらより後に保存された」ものか */
+function remoteIsNewer(remote){
+  if (!nP(remote)) return false;
+  const other = remote.dev && remote.dev !== DEV_ID;
+  return (remote.savedAt || 0) > baseSavedAt + (other ? 1000 : 120000); // 目印のない古い控えは2分以上後のときだけ
+}
+async function fetchRemote(){
   for (let i = 0; i < 3; i++){
-    try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
+    try { const j = await call("loadBackupState"); return { ok: true, remote: j ? JSON.parse(j) : null }; }
     catch (e) { await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
   }
-  if (!remoteOk || !nP(remote)) return;
-  // 別のスマホで2分以上あとに保存されていて、こちらではまだ何も変えていない → そちらのデータで開き直す
-  if ((remote.savedAt || 0) > ((st && st.savedAt) || 0) + 120000 && !dirty){
-    try { sessionStorage.setItem("bbs_useRemote", "1"); } catch (e) {}
-    location.reload();
-  }
+  return { ok: false };
 }
+function openRemote(){ try { sessionStorage.setItem("bbs_useRemote", "1"); } catch (e) {} location.reload(); }
+async function checkRemoteLater(){
+  const r = await fetchRemote();
+  if (!r.ok) return; // 読めなかった：ドライブへの保存は、読めるまでしない（saveDrive が確かめる）
+  if (remoteIsNewer(r.remote)){ openRemote(); return; } // 別のスマホで新しくなっている → そちらで開き直す（こちらの古いデータで上書きしない）
+  remoteOk = true;
+}
+/* 別のスマホに切り替えて戻ってきたとき：控えが新しくなっていたら、そちらで開き直す */
+let lastRemoteCheck = Date.now(), hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden"){ hiddenAt = Date.now(); return; }
+  if (restoring || !hiddenAt || Date.now() - hiddenAt < 15000 || Date.now() - lastRemoteCheck < 15000) return;
+  lastRemoteCheck = Date.now(); remoteOk = false; // 確かめ終わるまで、ドライブへは保存しない
+  checkRemoteLater();
+});
 /* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
 const photoLoading = new Map();
 async function loadOnePhoto(p){
