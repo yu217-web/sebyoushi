@@ -358,7 +358,7 @@ function fetchCnt(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg +
 /* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
 function cardGraphSrc(asin){ const rg = cRange(asin); return kgData.get(asin + "|" + rg) || keepaGraph(asin, false, rg); }
 function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); paintCnt(asin); }
-function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => { if (v){ if (im.src !== v) im.src = v; im.style.display = ""; } else im.style.display = "none"; }); if (!v && kgData.has(asin + "|" + cRange(asin))) fetchCnt(asin, true, cRange(asin)); }
+function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => { if (v){ if (im.src !== v) im.src = v; im.style.display = ""; } else im.style.display = "none"; }); } // ここでは取りに行かない（開いたときに保存済みの全部の本で取ってしまい、トークンを一気に使ったため）（2026-12-23）
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
 /* 画面に出ているカードと、その少し下のカードだけ、3冊ずつ同時に取りに行く（全部のヒットは取らない）（2026-12-20） */
@@ -381,7 +381,7 @@ async function preWorker(){
 }
 const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return; const a = e.target.dataset.asin;
-  if (a && !kgMem.has(a + "|" + cRange(a)) && !preQ.includes(a) && Date.now() >= preStop) { preQ.push(a); prePump(); } // 見えるたびに確かめるので、取れなかったカードも次に見えたときにもう一度取りに行く
+  if (a && !kgMem.has(a + "|" + cRange(a)) && !preQ.includes(a) && Date.now() >= preStop) { preQ.push(a); prePump(); } else if (a && kgData.has(a + "|" + cRange(a)) && !kgMem.has(a + "|" + cRange(a) + "|c") && Date.now() >= preStop) fetchCnt(a, true, cRange(a)); /* 値段のグラフが取れていて、出品者数がまだなら、画面の近くに来たカードだけ取る */ // 見えるたびに確かめるので、取れなかったカードも次に見えたときにもう一度取りに行く
 }), {rootMargin: "1200px 0px"}) : null;
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
