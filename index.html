@@ -705,7 +705,7 @@ function applyState(st){
       const p = photos.find(x => x.id === o.pid); if (!p) continue;
       const b = Object.assign({}, o); delete b.pid; delete b.recheck; b.photo = p; p.books.push(b);
     }
-    seq = st.seq || 0; shelfNo = st.shelfNo || 1; if (st.shelfNames){ shelfNames = Object.assign({}, st.shelfNames, shelfNames); saveShelfNames(); } if (st.shelfModels){ shelfModels = Object.assign({}, st.shelfModels, shelfModels); saveShelfModels(); }
+    seq = st.seq || 0; shelfNo = st.shelfNo || 1; if (st.shelfNames){ shelfNames = Object.assign({}, st.shelfNames); saveShelfNames(); } /* 棚の名前は、写真と一緒に保存したデータの方を正とする（別のスマホに前の名前が残っていても上書きする）（2026-12-22） */ if (st.shelfModels){ shelfModels = Object.assign({}, st.shelfModels); saveShelfModels(); }
     if (st.buyLog){ for (const k in st.buyLog) if (!buyLog[k]) buyLog[k] = st.buyLog[k]; saveBuyLog(); } // 別のスマホで付けた「仕入れた」も合わせる
     cur = photos.filter(p => p.shelf === shelfNo).pop() || photos.find(p => p.id === st.curId) || photos[photos.length-1] || null;
     let resumed = 0;
@@ -747,7 +747,7 @@ const nP = x => (x && x.photos ? x.photos.length : 0);
  * ドライブの控えは裏で確かめて、別のスマホで明らかに新しくなっていたときだけ、そちらで開き直す */
 const restored = (async () => {
   await dbReady;
-  let st = null, local = null;
+  let st = null, local = null, fromRemote = false;
   try {
     if (db){ try { local = await idb("state", "readonly", s => s.get("main")); } catch (e) {} }
     const preferRemote = (() => { try { return sessionStorage.getItem("bbs_useRemote") === "1"; } catch (e) { return false; } })();
@@ -761,13 +761,13 @@ const restored = (async () => {
         try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
         catch (e) { await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
       }
-      st = nP(remote) > 0 ? remote : (nP(local) > 0 ? local : null);
+      st = nP(remote) > 0 ? remote : (nP(local) > 0 ? local : null); fromRemote = st === remote;
       if (st) applyState(st); else hideBanner();
     }
   } catch (e) { /* 復元できなくても新しく使える */ }
   finally {
     restoring = false;
-    if (st) restoreView();
+    if (st && !fromRemote) restoreView(); // 別のスマホのデータを開いたときは、このスマホで前に見ていた棚には戻さない
     paintShelfBar(); renderAll(); pump(); paintSaveStat();
     if (st) { loadRestoredPhotos(); restoreScroll(); }
     pollJobsSoon(300);
@@ -2405,7 +2405,7 @@ $("#kkDel").onclick = async () => { if (!confirm("KeepaのAPIキーを消しま�
 
 $("#shelfNow").style.cursor = "pointer"; $("#shelfNow").title = "押すと棚の名前を変えられます"; $("#shelfNow").onclick = () => renameShelf(shelfNo);
 
-document.querySelectorAll("#shelfModel button").forEach(x => x.onclick = () => { shelfModels[shelfNo] = x.dataset.v; saveShelfModels(); paintShelfModel(); saveSoon(); }); paintShelfModel();
+document.querySelectorAll("#shelfModel button").forEach(x => x.onclick = () => { shelfModels[shelfNo] = x.dataset.v; saveShelfModels(); saveSoon(); paintShelfModel(); saveSoon(); }); paintShelfModel();
 </script>
 </body>
 </html>
