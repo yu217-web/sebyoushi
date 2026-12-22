@@ -148,6 +148,7 @@
   #gview .gvhead{display:flex;gap:8px;align-items:center;margin-bottom:8px} #gview .gvhead span{flex:1} #gview .gvhead .gtabs{margin:0}
   #gview #gvClose{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px}
   #gview img{width:100%;aspect-ratio:25/13;object-fit:contain;display:block;background:#fff} #gview .gvnote{font-size:12px;color:#666;margin-top:6px}
+  .cgraph{width:100%;aspect-ratio:10/3;object-fit:contain;margin-top:4px;border-radius:8px;border:1px solid var(--line);background:#fff}
   .graph{width:100%;aspect-ratio:25/13;object-fit:contain;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
   .card.flash{animation:flash 1.6s ease-out} @keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--sel)}100%{box-shadow:none}}
   .btns{display:flex;gap:6px;margin-top:8px}
@@ -351,10 +352,13 @@ async function kgLoadCache(){
   } catch (e) {}
 }
 setTimeout(kgLoadCache, 0);
-function fetchBig(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
+function fetchBig(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); fetchCnt(asin, pre, rg); } return r; })); return kgMem.get(k); }
+/* 出品者数（新品・中古）のグラフ。値段のグラフが取れたあとに取る（2026-12-23） */
+function fetchCnt(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg + "|c"; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre, "cnt").catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
 /* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
 function cardGraphSrc(asin){ const rg = cRange(asin); return kgData.get(asin + "|" + rg) || keepaGraph(asin, false, rg); }
-function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); }
+function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); paintCnt(asin); }
+function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => { if (v){ if (im.src !== v) im.src = v; im.style.display = ""; } else im.style.display = "none"; }); if (!v && kgData.has(asin + "|" + cRange(asin))) fetchCnt(asin, true, cRange(asin)); }
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
 /* 画面に出ているカードと、その少し下のカードだけ、3冊ずつ同時に取りに行く（全部のヒットは取らない）（2026-12-20） */
@@ -1904,7 +1908,7 @@ function updateCard(b){
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50, 55].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
-    (hit ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '" src="' + cardGraphSrc(b.asin) + '">' : "") +
+    (hit ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '" src="' + cardGraphSrc(b.asin) + '"><img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
     '<button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
@@ -1915,7 +1919,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
-  const gim = el._body.querySelector("img.graph"); if (gim){ gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, false, cRange(b.asin)), {passive: true}); if (preObs) preObs.observe(gim); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, false, cRange(b.asin)), {passive: true}); if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
