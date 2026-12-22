@@ -695,23 +695,8 @@ function paintSaveStat(){
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden"){ saveNow(); if (dirty) saveDrive(); } });
 window.addEventListener("pagehide", saveNow);
 
-const restored = (async () => {
-  await dbReady;
-  let st = null;
-  try {
-    let local = null, remote = null;
-    if (db){ try { local = await idb("state", "readonly", s => s.get("main")); } catch (e) {} }
-    showInfo("前回のデータを確認しています…", true);
-    // ドライブの控えを読む（失敗したら数回やり直す。読めないままなら、空の状態で控えを上書きしないようにする）
-    for (let i = 0; i < 3; i++){
-      try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
-      catch (e) { await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
-    }
-    const nP = x => (x && x.photos ? x.photos.length : 0);
-    if (nP(remote) === 0 && nP(local) > 0) st = local;          // 控えが空なら、端末に残っている方を使う
-    else if (nP(local) === 0 && nP(remote) > 0) st = remote;    // 端末が空なら、控えを使う（別のスマホで開いたとき）
-    else st = (remote && (!local || (remote.savedAt||0) > (local.savedAt||0))) ? remote : local;
-    if (!st || !st.photos || !st.photos.length){ hideBanner(); st = null; return; }
+/* 保存したデータを画面に戻す（本・価格はすぐ出す。写真はあとから埋める） */
+function applyState(st){
     // 結果（本・価格）は保存したものをそのまま、すぐに出す。写真はあとから埋める
     for (const m of st.photos){
       photos.push(Object.assign({}, m, {url: null, cv: null, books: [], read: m.tiles.filter(t => t.done).length, looked: 0, pendingLook: 0}));
@@ -756,13 +741,50 @@ const restored = (async () => {
     if (settingsLoaded) syncCosts();
     fillGenres(); // ジャンルがまだ分からない本は、ASINからジャンルだけ調べて仕入れ値を決め直す
     showInfo("前回のデータを復元しました（写真" + photos.length + "枚・" + photos.reduce((n,p) => n + p.books.length, 0) + "冊）" + (resumed ? "。途中だった読み取り・検索を続けます。" : "。"));
+}
+const nP = x => (x && x.photos ? x.photos.length : 0);
+/* 画面が消えて開き直したとき：まず、このスマホに残っているデータをすぐに出す（ドライブの控えは待たない）（2026-12-22）
+ * ドライブの控えは裏で確かめて、別のスマホで明らかに新しくなっていたときだけ、そちらで開き直す */
+const restored = (async () => {
+  await dbReady;
+  let st = null, local = null;
+  try {
+    if (db){ try { local = await idb("state", "readonly", s => s.get("main")); } catch (e) {} }
+    const preferRemote = (() => { try { return sessionStorage.getItem("bbs_useRemote") === "1"; } catch (e) { return false; } })();
+    try { sessionStorage.removeItem("bbs_useRemote"); } catch (e) {}
+    if (nP(local) > 0 && !preferRemote){ st = local; applyState(st); }
+    else {
+      // このスマホにデータがない（別のスマホで開いた・初めて）→ ドライブの控えを読む
+      showInfo("前回のデータを確認しています…", true);
+      let remote = null;
+      for (let i = 0; i < 3; i++){
+        try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
+        catch (e) { await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+      }
+      st = nP(remote) > 0 ? remote : (nP(local) > 0 ? local : null);
+      if (st) applyState(st); else hideBanner();
+    }
   } catch (e) { /* 復元できなくても新しく使える */ }
   finally {
     restoring = false; paintShelfBar(); renderAll(); pump(); paintSaveStat();
     if (st) loadRestoredPhotos();
     pollJobsSoon(300);
   }
+  if (!remoteOk) checkRemoteLater(st);
 })();
+async function checkRemoteLater(st){
+  let remote = null;
+  for (let i = 0; i < 3; i++){
+    try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
+    catch (e) { await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
+  }
+  if (!remoteOk || !nP(remote)) return;
+  // 別のスマホで2分以上あとに保存されていて、こちらではまだ何も変えていない → そちらのデータで開き直す
+  if ((remote.savedAt || 0) > ((st && st.savedAt) || 0) + 120000 && !dirty){
+    try { sessionStorage.setItem("bbs_useRemote", "1"); } catch (e) {}
+    location.reload();
+  }
+}
 /* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
 const photoLoading = new Map();
 async function loadOnePhoto(p){
