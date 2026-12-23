@@ -361,8 +361,10 @@ function cardGraphSrc(asin){ const rg = cRange(asin); return kgData.get(asin + "
 function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { if (!im._vis) return; const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); paintCnt(asin); }
 /* グラフの画像は、画面の近くのカードだけ持つ。遠くに行ったら外してメモリを空ける（2026-12-23） */
 const visObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => { const im = e.target, a = im.dataset.asin; im._vis = e.isIntersecting;
-  if (im.classList.contains("cgraph")) paintCnt(a); else if (im._vis){ const v = cardGraphSrc(a); if (im.src !== v) im.src = v; } else if (im.getAttribute("src")) im.removeAttribute("src"); }), {rootMargin: "1500px 0px"}) : null;
-function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => { if (!v){ im.style.display = "none"; return; } im.style.display = ""; if (im._vis === false && visObs){ if (im.getAttribute("src")) im.removeAttribute("src"); } else if (im.src !== v) im.src = v; }); } // ここでは取りに行かない（開いたときに保存済みの全部の本で取ってしまい、トークンを一気に使ったため）（2026-12-23）
+  if (im.classList.contains("cgraph")) paintCntEl(im, kgData.get(a + "|" + cRange(a) + "|c")); else if (im._vis){ const v = cardGraphSrc(a); if (im.src !== v) im.src = v; } else if (im.getAttribute("src")) im.removeAttribute("src"); }), {rootMargin: "1500px 0px"}) : null;
+/* 出品者数のグラフ1枚を描き直す（画面に出入りしたその1枚だけ。前は毎回ページの中を全部探していて、本が多いと固まっていた）（2026-12-23） */
+function paintCntEl(im, v){ if (!v){ if (im.style.display !== "none") im.style.display = "none"; return; } if (im.style.display) im.style.display = ""; if (im._vis === false && visObs){ if (im.getAttribute("src")) im.removeAttribute("src"); } else if (im.src !== v) im.src = v; }
+function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => paintCntEl(im, v)); } // ここでは取りに行かない（開いたときに保存済みの全部の本で取ってしまい、トークンを一気に使ったため）（2026-12-23）
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
 /* 画面に出ているカードと、その少し下のカードだけ、3冊ずつ同時に取りに行く（全部のヒットは取らない）（2026-12-20） */
@@ -677,21 +679,55 @@ async function uploadPhoto(p){
 /* このスマホの目印（どのスマホが保存したデータかを見分ける）（2026-12-22） */
 const DEV_ID = (() => { try { let d = localStorage.getItem("bbs_dev"); if (!d){ d = Math.random().toString(36).slice(2, 10); localStorage.setItem("bbs_dev", d); } return d; } catch (e) { return "x"; } })();
 let baseSavedAt = 0; // 開いたときのデータ（またはこのスマホで最後に保存したデータ）の時刻
+const bookOut_ = (b, pid) => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating" && k !== "_th") o[k] = b[k]; o.pid = pid; return o; };
 function snapshot(){
   return {
     v: 1, dev: DEV_ID, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
-    photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null, jid:p.jid||null, srvDone:!!p.srvDone})),
-    books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating" && k !== "_th") o[k] = b[k]; o.pid = p.id; return o; }))
+    photos: snapPhotos_(),
+    books: photos.flatMap(p => p.books.map(b => bookOut_(b, p.id)))
   };
 }
-let lastDriveBody = "";
+function snapPhotos_(){ return photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null, jid:p.jid||null, srvDone:!!p.srvDone})); }
+/* 保存するデータを写真ごとの文字にする。本が多いと一度にやると数秒固まるので、少しずつ（8ミリ秒ごとに画面に返す）（2026-12-23）
+ * meta＝本以外（写真の一覧・棚の名前など）、per＝写真ごとの本（[{pid, s}] s は本をカンマでつないだ文字） */
+async function stateParts(sync){
+  const ps = photos.slice();
+  const meta = JSON.stringify({v: 1, dev: DEV_ID, seq, shelfNo, buyLog, shelfNames, shelfModels, photos: snapPhotos_()});
+  const per = []; let t = performance.now();
+  for (const p of ps){
+    const a = []; for (const b of p.books) a.push(JSON.stringify(bookOut_(b, p.id)));
+    per.push({pid: p.id, s: a.join(",")});
+    if (!sync && performance.now() - t > 8){ await new Promise(r => setTimeout(r, 0)); t = performance.now(); }
+  }
+  return { meta, per, savedAt: Date.now(), curId: cur ? cur.id : null };
+}
+const partsHead_ = x => '{"savedAt":' + x.savedAt + ',"curId":' + JSON.stringify(x.curId) + "," + x.meta.slice(1, -1) + ',"books":[';
+const partsJson_ = x => partsHead_(x) + x.per.map(q => q.s).filter(Boolean).join(",") + "]}";
+const partsSame_ = (a, b) => !!(a && b && a.meta === b.meta && a.per.length === b.per.length && a.per.every((q, i) => q.pid === b.per[i].pid && q.s === b.per[i].s));
+/* スマホの中の保存は、写真ごとに分けて、変わった写真だけ書き直す（2026-12-23）。localSaved＝最後に書いた写真ごとの中身 */
+let localSaved = new Map(), localV2 = false;
+let lastDriveBody = null;
 /* 控えは縮めて送る（約4.7MB → 1MBほど）。サーバーが写真の枚数を数えられるように、枚数ぶんの photos は外に残す（2026-12-23） */
+async function packParts(x){
+  const pieces = [partsHead_(x)]; let first = true, len = pieces[0].length;
+  for (const q of x.per) if (q.s){ pieces.push((first ? "" : ",") + q.s); first = false; len += q.s.length + 1; }
+  pieces.push("]}");
+  if (!window.CompressionStream || len < 200000) return pieces.join("");
+  try {
+    const blobs = []; let g = [], t = performance.now(); // 文字をまとめて送れる形にするのも、少しずつ
+    for (const pc of pieces){ g.push(pc); if (g.length >= 8){ blobs.push(new Blob(g)); g = []; if (performance.now() - t > 8){ await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } }
+    if (g.length) blobs.push(new Blob(g));
+    const u = new Uint8Array(await new Response(new Blob(blobs).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+    let bin = ""; t = performance.now(); for (let i = 0; i < u.length; i += 0x8000){ bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); if (performance.now() - t > 8){ await new Promise(r => setTimeout(r, 0)); t = performance.now(); } }
+    return JSON.stringify({gz: btoa(bin), dev: DEV_ID, savedAt: x.savedAt, photos: x.per.map(() => 0)});
+  } catch (e) { return pieces.join(""); }
+}
 async function packState(sn){
-  const s = JSON.stringify(sn);
+  const s = typeof sn === "string" ? sn : JSON.stringify(sn); if (typeof sn === "string") sn = {dev: DEV_ID, savedAt: Number((/^\{"savedAt":(\d+)/.exec(s) || [])[1]) || Date.now(), photos: photos};
   if (!window.CompressionStream || s.length < 200000) return s;
   try {
     const u = new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
-    let bin = ""; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    let bin = "", t = performance.now(); for (let i = 0; i < u.length; i += 0x8000){ bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); if (performance.now() - t > 8){ await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } // 少しずつ（画面を止めない）
     return JSON.stringify({gz: btoa(bin), dev: sn.dev, savedAt: sn.savedAt, photos: sn.photos.map(() => 0)});
   } catch (e) { return s; }
 }
@@ -705,16 +741,32 @@ let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveB
 let savedLocal = null, savedDrive = null, driveErr = false;
 /* 保存は、読み取り・検索・価格調べの最中は間をあける（スマホ 5秒・ドライブ 20秒に1回）。終わったら、すぐ保存（2026-12-18） */
 function workBusy(){ return !!(readQ.length || lookQ.length || priceQ.length || readRun || lookRun || batchBusy || singleBusy); }
+let driveDue = 0;
 function saveSoon(){
   if (restoring) return; dirty = true;
-  const busy = workBusy();
-  if (!saveTimer || !busy){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, busy ? 5000 : 600); }
-  if (!driveTimer) driveTimer = setTimeout(saveDrive, busy ? 60000 : 5000); // 控えは数MBあるので、処理中は1分に1回まで
+  const busy = workBusy() || photos.some(p => p.jid && !p.srvDone); // サーバーで調べている写真があるときも「処理中」（結果が届くたびに全部を保存して重くなっていた）（2026-12-23）
+  const big = photos.reduce((n, p) => n + p.books.length, 0) > 3000; // 本が多いときは、保存の間をあける（1回の保存が重いため）
+  if (!saveTimer || (!busy && !big)){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, busy ? (big ? 10000 : 5000) : (big ? 3000 : 600)); }
+  { const w = busy ? 60000 : (big ? 20000 : 5000), due = Date.now() + w; // 控えは数MBあるので、処理中は1分に1回まで
+    if (!driveTimer || due < driveDue){ clearTimeout(driveTimer); driveDue = due; driveTimer = setTimeout(saveDrive, w); } } // 処理が終わったら、長く待たずに送る（2026-12-23）
 }
-async function saveNow(){
+let saveNowBusy = false;
+async function saveNow(sync){
   clearTimeout(saveTimer); saveTimer = null;
   if (restoring || !db) return;
-  try { const sn = snapshot(); await idb("state", "readwrite", st => st.put(sn, "main")); savedLocal = new Date(); } catch (e) {}
+  if (saveNowBusy && !sync){ saveSoon(); return; } // 前の保存が終わっていなければ、少しあとで
+  saveNowBusy = true;
+  try {
+    const x = await stateParts(sync), was = localSaved, now = new Map(x.per.map(q => [q.pid, q.s]));
+    await idb("state", "readwrite", st => {
+      for (const q of x.per) if (was.get(q.pid) !== q.s) st.put(q.s, "pb:" + q.pid); // 変わった写真だけ
+      for (const pid of was.keys()) if (!now.has(pid)) st.delete("pb:" + pid); // 消した写真
+      if (!localV2) st.delete("main"); // 前の形（全部を1つ）は消す
+      return st.put({v: 2, savedAt: x.savedAt, curId: x.curId, meta: x.meta, pids: x.per.map(q => q.pid)}, "main2");
+    });
+    localSaved = now; localV2 = true; savedLocal = new Date();
+  } catch (e) { localSaved = new Map(); } // うまくいかなかったら、次は全部書き直す
+  finally { saveNowBusy = false; }
   paintSaveStat();
 }
 async function saveDrive(){
@@ -730,10 +782,10 @@ async function saveDrive(){
   dirty = false; driveBusy = true;
   photos.forEach(p => { if (!p.backedUp) uploadPhoto(p); });
   try {
-    const sn = snapshot(), same = JSON.stringify(Object.assign({}, sn, {savedAt: 0, curId: 0}));
-    if (same === lastDriveBody){ driveBusy = false; paintSaveStat(); return; } // 前に送ったときから変わっていなければ送らない（2026-12-23）
-    await call("saveBackupState", await packState(sn)); lastDriveBody = same;
-    savedDrive = new Date(); driveErr = false; baseSavedAt = Math.max(baseSavedAt, sn.savedAt); }
+    const x = await stateParts();
+    if (partsSame_(x, lastDriveBody)){ driveBusy = false; paintSaveStat(); return; } // 前に送ったときから変わっていなければ送らない（2026-12-23）
+    await call("saveBackupState", await packParts(x)); lastDriveBody = x;
+    savedDrive = new Date(); driveErr = false; baseSavedAt = Math.max(baseSavedAt, x.savedAt); }
   catch (e) { driveErr = true; dirty = true; driveTimer = setTimeout(saveDrive, 15000); }
   driveBusy = false; paintSaveStat();
 }
@@ -747,8 +799,8 @@ function paintSaveStat(){
     ? "⚠ ドライブに保存できていません（再試行中）" + (savedLocal ? "・端末には保存済み " + hm(savedLocal) : "")
     : (savedDrive ? "✓ 保存済み " + hm(savedDrive) : "保存中…") + (waiting ? "（写真" + waiting + "枚を送信中）" : "");
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden"){ saveView(); saveNow(); if (dirty) saveDrive(); } });
-window.addEventListener("pagehide", () => { saveView(); saveNow(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden"){ saveView(); saveNow(true); if (dirty) saveDrive(); } }); // 画面を離れるときは、一度に保存する（裏に回ると少しずつの保存が止まるため）
+window.addEventListener("pagehide", () => { saveView(); saveNow(true); });
 
 /* 保存したデータを画面に戻す（本・価格はすぐ出す。写真はあとから埋める） */
 function applyState(st){
@@ -801,11 +853,24 @@ function applyState(st){
 const nP = x => (x && x.photos ? x.photos.length : 0);
 /* 画面が消えて開き直したとき：まず、このスマホに残っているデータをすぐに出す（ドライブの控えは待たない）（2026-12-22）
  * ドライブの控えは裏で確かめて、別のスマホで明らかに新しくなっていたときだけ、そちらで開き直す */
+/* スマホの中の保存を読む：新しい形（写真ごと）→ なければ前の形（全部を1つ） */
+async function loadLocal_(){
+  const m2 = await idb("state", "readonly", s => s.get("main2"));
+  if (m2 && m2.v === 2 && typeof m2.meta === "string"){
+    const strs = await new Promise((res, rej) => { const tx = db.transaction("state", "readonly"), st = tx.objectStore("state"), out = []; m2.pids.forEach((pid, i) => { const r = st.get("pb:" + pid); r.onsuccess = () => { out[i] = r.result; }; }); tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); });
+    const o = JSON.parse(m2.meta); o.savedAt = m2.savedAt; o.curId = m2.curId; o.books = [];
+    const saved = new Map();
+    m2.pids.forEach((pid, i) => { const s = strs[i]; if (typeof s !== "string") return; saved.set(pid, s); if (s) for (const b of JSON.parse("[" + s + "]")) o.books.push(b); });
+    localSaved = saved; localV2 = true; return o;
+  }
+  let local = await idb("state", "readonly", s => s.get("main")); if (typeof local === "string") local = JSON.parse(local);
+  return local;
+}
 const restored = (async () => {
   await dbReady;
   let st = null, local = null, fromRemote = false;
   try {
-    if (db){ try { local = await idb("state", "readonly", s => s.get("main")); } catch (e) {} }
+    if (db){ try { local = await loadLocal_(); } catch (e) { local = null; } }
     const preferRemote = (() => { try { return sessionStorage.getItem("bbs_useRemote") === "1"; } catch (e) { return false; } })();
     try { sessionStorage.removeItem("bbs_useRemote"); } catch (e) {}
     if (nP(local) > 0 && !preferRemote){ st = local; applyState(st); }
@@ -1011,6 +1076,7 @@ $("#clearYes").onclick = async () => {
   readQ.length = 0; lookQ.length = 0; priceQ.length = 0; halted = true;
   photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1; shelfNames = {}; saveShelfNames(); shelfModels = {}; saveShelfModels(); // 棚の名前も最初に戻す
   try { await idb("images", "readwrite", st => st.clear()); await idb("state", "readwrite", st => st.clear()); } catch (e) {}
+  localSaved = new Map(); lastDriveBody = null;
   try { await call("clearBackup"); } catch (e) {}
   savedLocal = savedDrive = null; driveErr = false; dirty = false;
   halted = false; $("#viewer").hidden = true; paintShelfBar(); renderAll();
@@ -1159,6 +1225,7 @@ async function deleteShelf(n){
   for (const x of ps){ try { await idb("images", "readwrite", st => { st.delete(x.id); st.delete(photoKey(x)); st.delete(thumbKey(x)); }); } catch (e) {} }
   if (!photos.length){
     try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
+    localSaved = new Map(); lastDriveBody = null;
     call("clearBackup").catch(() => {});
     savedLocal = savedDrive = null; dirty = false;
   } else {
@@ -1241,7 +1308,7 @@ async function readTile0(p, t){
   t.done = true; p.read++; if (p.read >= p.tiles.length && !p.tReadEnd) p.tReadEnd = Date.now(); // かかった時間の記録
   if (p.tiles.every(x => x.done)) shrinkPhoto(p);
   if (fresh.length){ p.pendingLook++; lookQ.push(tag(p, () => lookup(p, fresh))); }
-  checkDone(p); renderAll(); pump();
+  checkDone(p); renderSoon(); pump();
 }
 
 const norm = s => (s||"").replace(/[\s　・･:：\-ー－()（）「」『』]/g,"").toLowerCase();
@@ -1305,7 +1372,7 @@ async function relookPrices(p, books){
       Object.assign(b, r); b.status = "done"; delete b.recheck;
     }
   } catch (e) { books.forEach(b => { b.status = "done"; delete b.recheck; if (!b.error) b.error = String(e.message || e); }); }
-  p.pendingLook--; checkDone(p); saveSoon(); renderAll();
+  p.pendingLook--; checkDone(p); saveSoon(); renderSoon();
 }
 /* ---------- 自信がない本だけ、Sonnetで背表紙を読み直す（2026-12-19） ----------
  * Amazonで決めきれなかった本（見つからず・候補だけ）の背表紙を写真から切り出して、Sonnetにもう一度読ませる。
@@ -1358,7 +1425,7 @@ async function lookup(p, books){
     }
     books.forEach(b => b.status = "error");
   }
-  p.pendingLook--; p.looked += books.length; checkDone(p); renderAll();
+  p.pendingLook--; p.looked += books.length; checkDone(p); renderSoon();
 }
 
 /* ---------- 価格（中古の出品一覧）の順番待ち ----------
@@ -1433,7 +1500,7 @@ async function runPrice(t, mode){
       setTimeout(() => { b._inPrice = false; queuePrice([b]); }, 15000 * b._pr);
     }
   }
-  photosHit.forEach(checkDone); saveSoon(); renderAll();
+  photosHit.forEach(checkDone); saveSoon(); renderSoon();
 }
 /* 2冊まとめて読んだかもしれない本：同じ写真の本の中で、背表紙の幅が飛び抜けて広いもの（縦向きの本だけ） */
 function maybeMerged(b){
@@ -1520,7 +1587,7 @@ async function pollJobs(){
   polling = true; let res = null;
   try { res = await call("jobGet", ps.map(p => p.jid)); } catch (e) { res = null; }
   polling = false;
-  if (res){ for (const p of ps){ const r = res[p.jid]; if (r && photos.includes(p)) adoptJob(p, r); } renderAll(); saveSoon(); }
+  if (res){ for (const p of ps){ const r = res[p.jid]; if (r && photos.includes(p)) adoptJob(p, r); } renderSoon(); saveSoon(); }
   if (photos.some(p => p.jid && !p.srvDone)) pollJobsSoon(document.visibilityState === "visible" ? 3000 : 20000);
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && photos.some(p => p.jid && !p.srvDone)) pollJobsSoon(200); });
@@ -1680,7 +1747,16 @@ function labelLike_(b, title){ // 棚の分類の札（例「倫理学・道徳�
   const am = String(title || "").normalize("NFKC").replace(/^[\s「『【(（]+/, "");
   return !tk.some(x => am.startsWith(x)); // 見つかった本の書名がその言葉で始まるなら本物
 }
+/* 書名の照らし合わせは重いので、本の中身（読んだ書名・Amazonの書名など）が変わるまで答えを覚えておく（2026-12-23） */
+const wtMemo = new WeakMap();
+const wtSame = (m, b) => m.t === b.t && m.title === b.title && m.v === b.v && m.a === b.a && m.pub === b.pub && m.p === b.p && m.c === !!b.chosen && m.ve === !!b.verified; // 文字をつながずに1つずつ比べる（速い）
+function wtGet(b){ let m = wtMemo.get(b); if (!m || !wtSame(m, b)){ m = {t: b.t, title: b.title, v: b.v, a: b.a, pub: b.pub, p: b.p, c: !!b.chosen, ve: !!b.verified, bad: undefined, w: undefined}; wtMemo.set(b, m); } return m; }
+function titleBad(b){ const m = wtGet(b); if (m.bad === undefined) m.bad = labelLike_(b, b.title) || (weakTitle(b) && !weakKeep(b)); return m.bad; }
 function weakTitle(b, title){
+  if (title !== undefined && title !== b.title) return weakTitle0_(b, title);
+  const m = wtGet(b); if (m.w === undefined) m.w = weakTitle0_(b); return m.w;
+}
+function weakTitle0_(b, title){
   if (b.chosen || b.verified) return false;
   title = title || b.title; if (!title) return true;
   if (labelLike_(b, title)) return true;
@@ -1704,7 +1780,7 @@ function weakKeep(b){ // 書名が少し違う本でも、背表紙の言葉の�
   return String(b.t || "").normalize("NFKC").split(/[\s　]+/).map(n).some(x => x.length >= 3 && /[^0-9]/.test(x) && am.includes(x));
 }
 function mainHit(b){
-  if (labelLike_(b, b.title)) return false; if (weakTitle(b) && !weakKeep(b)) return false; // 棚の札だけはヒットにしない。書名が少し違う本は、利益が出ればヒット（カードに確認の印）（2026-12-23）
+  if (titleBad(b)) return false; // 棚の札だけはヒットにしない。書名が少し違う本は、利益が出ればヒット（カードに確認の印）（2026-12-23）
   if (S.noSellerHit && noData(b)) return !(S.rank > 0 && b.rank != null && b.rank > S.rank);
   if (S.noSellerHit && (noSeller(b) || onlyAcc(b))) return !(S.rank > 0 && (b.rank == null || b.rank > S.rank));
   const pr = profitOf(b, sellPrice(b));
@@ -1715,6 +1791,8 @@ function mainHit(b){
 
 /* ---------- positions ---------- */
 function positions(p){
+  let sig = p.books.length; for (const b of p.books) if (b.box) sig += b.box.y2 * 3 + b.box.x1 * 7 + b.box.x2; // 本の数・位置が変わったときだけ並べ直す（2026-12-23）
+  if (p._posSig === sig && !p.books.some(b => b.row == null)) return; p._posSig = sig;
   const xs = p.books.filter(b => b.box).sort((a,b) => a.box.y2 - b.box.y2), rows = [];
   for (const b of xs){ const r = rows[rows.length-1]; if (r && b.box.y2 - r.mean < p.h*0.06){ r.items.push(b); r.mean = r.items.reduce((s,x)=>s+x.box.y2,0)/r.items.length; } else rows.push({mean:b.box.y2, items:[b]}); }
   rows.forEach((r,ri) => { r.items.sort((a,b)=>(a.box.x1+a.box.x2)-(b.box.x1+b.box.x2)); r.items.forEach((b,i) => { b.row = ri+1; b.idx = i+1; }); });
@@ -1730,7 +1808,11 @@ function pickAnchor(){
   if (window.scrollY < 5) return null; // 一番上を見ているときはそのまま
   return [...document.querySelectorAll("#list .card")].find(c => c.getBoundingClientRect().bottom > 80) || null;
 }
+/* 裏で結果が届くたびの描き直しは、0.3秒に1回までにまとめる（本が多いと、1冊ずつ描き直して固まっていた）（2026-12-23） */
+let rsTimer = null, rsLast = 0;
+function renderSoon(){ if (rsTimer) return; const w = Math.max(0, 300 - (performance.now() - rsLast)); rsTimer = setTimeout(() => { rsTimer = null; rsLast = performance.now(); renderAll(); }, w); }
 function renderAll(){
+  if (rsTimer){ clearTimeout(rsTimer); rsTimer = null; } rsLast = performance.now();
   const anc = pickAnchor(), ancTop = anc ? anc.getBoundingClientRect().top : 0;
   renderAllInner();
   if (anc && anc.isConnected && anc.closest("#list")){ const d = anc.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) window.scrollBy(0, d); }
@@ -1933,17 +2015,18 @@ function paintList(){
   // 棚ごとの見出し（全部の棚・後で買う・仕入れたの一覧のとき）
   const grouped = filter === "hitall" || filter === "later" || filter === "bought";
   // 一覧を空にせず、必要な所だけ入れ替える（空にすると画面の高さが一瞬縮んで、見ている位置がずれるため）
-  const want = []; let lastShelf = null;
+  const want = []; let lastShelf = null, made = 0;
   list._heads = list._heads || {};
   for (const b of books){
     if (grouped && b.photo.shelf !== lastShelf){
       lastShelf = b.photo.shelf;
-      const n = books.filter(x => x.photo.shelf === lastShelf).length;
+      if (!list._cntBy || list._cntFor !== books){ list._cntBy = {}; for (const x of books) list._cntBy[x.photo.shelf] = (list._cntBy[x.photo.shelf] || 0) + 1; list._cntFor = books; }
+      const n = list._cntBy[lastShelf] || 0;
       const h = list._heads[lastShelf] || (list._heads[lastShelf] = Object.assign(document.createElement("div"), {className: "shelfhead"}));
       const t = shelfName(lastShelf) + "（" + n + "冊）"; if (h.textContent !== t) h.textContent = t;
       want.push(h);
     }
-    if (!b.el){ b.el = makeCard(b); updateCard(b); if (cardObs) cardObs.observe(b.el); } else if (!cardObs || b.el._near) updateCard(b); else b.el._stale = true; want.push(b.el); // 画面の外のカードは、近づいたときに書き換える
+    if (!b.el){ b.el = makeCard(b); if (cardObs && ++made > 12) b.el._stale = true; else updateCard(b); if (cardObs) cardObs.observe(b.el); } /* 新しいカードは、最初の数枚だけすぐ中身を作る。残りは画面に近づいたときに作る（本が多いと、全部作るのに何秒もかかっていた）（2026-12-23） */ else if (!cardObs || b.el._near) updateCard(b); else b.el._stale = true; want.push(b.el); // 画面の外のカードは、近づいたときに書き換える
   }
   if (grouped && busy){ list._wait = list._wait || Object.assign(document.createElement("div"), {className: "empty", innerHTML: '<span class="spinner"></span>まだ読み取り・検索中の写真があります'}); want.push(list._wait); }
   [...list.children].forEach(c => { if (!want.includes(c)) c.remove(); });
@@ -2075,7 +2158,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
-  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin);  if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin);  if (preObs) preObs.observe(gim); const cg2 = el._body.querySelector("img.cgraph"); if (cg2) paintCntEl(cg2, kgData.get(b.asin + "|" + cRange(b.asin) + "|c")); } // このカードの出品者数グラフだけ描く // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
