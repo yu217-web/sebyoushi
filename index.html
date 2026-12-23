@@ -423,7 +423,7 @@ const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 /* 見るだけモード（URLに ?ro）：サーバーへの保存・送信をしない。パソコンで調べるときに、スマホのデータを上書きしないため（2026-12-23） */
 const RO = /[?&]ro(&|$)/.test(location.search);
-const RO_BLOCK = new Set(["saveBackupState", "saveBackupPhoto", "saveSettings", "clearBackup", "deleteBackupPhotos", "jobSubmit", "jobCancel", "rememberChoice", "setKeepaKey", "setCreditBase"]);
+const RO_BLOCK = new Set(["keepaGraph", "saveBackupState", "saveBackupPhoto", "saveSettings", "clearBackup", "deleteBackupPhotos", "jobSubmit", "jobCancel", "rememberChoice", "setKeepaKey", "setCreditBase"]);
 const call = (fn, ...args) => (RO && RO_BLOCK.has(fn)) ? Promise.reject(new Error("見るだけモード")) : call0(fn, ...args);
 const call0 = (fn, ...args) => IN_GAS
   ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
