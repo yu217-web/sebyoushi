@@ -786,7 +786,7 @@ const restored = (async () => {
     restoring = false;
     if (st && !fromRemote) restoreView(); // 別のスマホのデータを開いたときは、このスマホで前に見ていた棚には戻さない
     paintShelfBar(); renderAll(); pump(); paintSaveStat();
-    if (st) { loadRestoredPhotos(); restoreScroll(); }
+    if (st) { loadRestoredPhotos().then(() => setTimeout(resubmitLocal, 3000)); restoreScroll(); }
     pollJobsSoon(300);
   }
   if (!remoteOk) checkRemoteLater();
@@ -1112,6 +1112,7 @@ async function deleteShelf(n){
   }
 }
 function pump(){
+  if (RO) return; // 見るだけモードでは、読み取りも検索もしない（料金がかかるため）
   dropGone();
   while (!halted && !noCredit && readRun < (probing ? 1 : 14) && readQ.length){ const j = takeFirst(readQ); readRun++; j().finally(() => { readRun--; pump(); }); }
   while (!halted && lookRun < 3 && lookQ.length){ const j = takeFirst(lookQ); lookRun++; j().finally(() => { lookRun--; pump(); }); }
@@ -1127,7 +1128,32 @@ function tileJpeg(p, t){
   const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
   const out = {b64, w: c.width, h: c.height}; c.width = 1; c.height = 1; return out;
 }
+/* 電波が悪くてサーバーに送れなかった写真（スマホの中で読んでいる写真）は、あとでサーバーに送り直す。
+   スマホで読むのは重くて遅く、画面を開いたままでないと進まないため（2026-12-23） */
 async function readTile(p, t){
+  if (p.jid || p._toServer) return; // サーバーに送り直す写真は、スマホでは読まない
+  p._runN = (p._runN || 0) + 1;
+  try { return await readTile0(p, t); } finally { p._runN--; }
+}
+function resubmitLocal(){
+  if (RO || !srvOn() || navigator.onLine === false) return;
+  const ps = photos.filter(p => !p.jid && !p.tiling && p.cv && p.tiles && p.tiles.length && p.tiles.some(t => !t.done) && !p._resub);
+  for (const p of ps){
+    p._toServer = true;
+    for (let i = readQ.length - 1; i >= 0; i--) if (readQ[i]._pid === p.id) readQ.splice(i, 1); // スマホでの読み取りの順番待ちを外す
+  }
+  const p = ps.find(x => !x._runN); if (!p) return; // 読み取り中の区画が終わるのを待つ
+  p._resub = true;
+  submitJob(p).then(ok => {
+    p._resub = false;
+    if (ok){ // サーバーが最初から読むので、スマホで途中まで読んだ分は消す
+      for (let i = p.books.length - 1; i >= 0; i--){ const b = p.books[i]; if (!b.sid && !b.chosen && !b._manual && !b.verified){ if (b.el){ b.el.remove(); b.el = null; } p.books.splice(i, 1); } }
+      p.tiles.forEach(t => { t.done = false; }); p.read = 0; renderAll(); saveSoon();
+    } else if (photos.includes(p)) { p._toServer = false; p.tiles.forEach(t => { if (!t.done) readQ.push(tag(p, () => readTile(p, t))); }); pump(); } // まだ送れない：少しだけスマホで進め、またあとで送り直す
+  });
+}
+setInterval(resubmitLocal, 45000);
+async function readTile0(p, t){
   if (!p.tRead0) p.tRead0 = Date.now();
   const tj = tileJpeg(p, t), b64 = tj.b64, c = {width: tj.w, height: tj.h};
   let found = [];
