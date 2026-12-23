@@ -171,7 +171,7 @@
   .lochead b{font-size:15px;line-height:1.35} .lochead button{border:0;background:var(--bg);border-radius:99px;width:36px;height:36px;font-size:16px;flex:none}
   .locwhere{font-size:18px;font-weight:700;color:var(--sel);margin:6px 0 8px}
   #locZoom,#locFull{width:100%;display:block;border-radius:10px;background:#000}
-  .thumbs canvas,.thumbs img{cursor:pointer}
+  .thumbs canvas,.thumbs img{cursor:pointer} .thumbs img.spine{width:auto;max-width:46px;max-height:130px;border-radius:4px;background:var(--line)} .thumbs .thph{width:23px;height:65px;border-radius:4px;background:var(--line)}
   #live{position:fixed;inset:0;background:#000;display:none;z-index:40;flex-direction:column}
   #live.on{display:flex}
   #live .lvwrap{position:relative;flex:1;overflow:hidden}
@@ -358,8 +358,11 @@ function fetchBig(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg; 
 function fetchCnt(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg + "|c"; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre, "cnt").catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
 /* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
 function cardGraphSrc(asin){ const rg = cRange(asin); return kgData.get(asin + "|" + rg) || keepaGraph(asin, false, rg); }
-function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); paintCnt(asin); }
-function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => { if (v){ if (im.src !== v) im.src = v; im.style.display = ""; } else im.style.display = "none"; }); } // ここでは取りに行かない（開いたときに保存済みの全部の本で取ってしまい、トークンを一気に使ったため）（2026-12-23）
+function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { if (!im._vis) return; const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); paintCnt(asin); }
+/* グラフの画像は、画面の近くのカードだけ持つ。遠くに行ったら外してメモリを空ける（2026-12-23） */
+const visObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => { const im = e.target, a = im.dataset.asin; im._vis = e.isIntersecting;
+  if (im.classList.contains("cgraph")) paintCnt(a); else if (im._vis){ const v = cardGraphSrc(a); if (im.src !== v) im.src = v; } else if (im.getAttribute("src")) im.removeAttribute("src"); }), {rootMargin: "1500px 0px"}) : null;
+function paintCnt(asin){ const v = kgData.get(asin + "|" + cRange(asin) + "|c"); document.querySelectorAll('img.cgraph[data-asin="' + asin + '"]').forEach(im => { if (!v){ im.style.display = "none"; return; } im.style.display = ""; if (im._vis === false && visObs){ if (im.getAttribute("src")) im.removeAttribute("src"); } else if (im.src !== v) im.src = v; }); } // ここでは取りに行かない（開いたときに保存済みの全部の本で取ってしまい、トークンを一気に使ったため）（2026-12-23）
 /* 画面に出てきたヒットのカードだけ、1年の大きいグラフを先に取っておく（1冊ずつ順番に。トークンが50個を切ったらやめる）（2026-12-18） */
 const preQ = []; let preBusy = false, preStop = 0;
 /* 画面に出ているカードと、その少し下のカードだけ、3冊ずつ同時に取りに行く（全部のヒットは取らない）（2026-12-20） */
@@ -418,7 +421,11 @@ const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
 const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind"]);
 const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind"]); // Google には無い（新しいサーバーだけ）
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
-const call = (fn, ...args) => IN_GAS
+/* 見るだけモード（URLに ?ro）：サーバーへの保存・送信をしない。パソコンで調べるときに、スマホのデータを上書きしないため（2026-12-23） */
+const RO = /[?&]ro(&|$)/.test(location.search);
+const RO_BLOCK = new Set(["saveBackupState", "saveBackupPhoto", "saveSettings", "clearBackup", "deleteBackupPhotos", "jobSubmit", "jobCancel", "rememberChoice", "setKeepaKey", "setCreditBase"]);
+const call = (fn, ...args) => (RO && RO_BLOCK.has(fn)) ? Promise.reject(new Error("見るだけモード")) : call0(fn, ...args);
+const call0 = (fn, ...args) => IN_GAS
   ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
   : (async () => {
       if (!API.k || !API.u){ showPair(); throw new Error("このスマホはまだつながっていません"); }
@@ -677,6 +684,7 @@ async function saveNow(){
 }
 async function saveDrive(){
   driveTimer = null;
+  if (RO) return; // 見るだけモード
   if (restoring) return;
   if (driveBusy){ driveTimer = setTimeout(saveDrive, 3000); return; }
   if (!dirty) return;
@@ -840,7 +848,8 @@ async function loadOnePhoto(p){
   if (!blob) return false;
   if (db && fromDrive){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, p.id)).catch(() => {}); } catch (e) {} } // ドライブから取った写真は、次からこのスマホの中から読む
   let img; try { img = await loadImage(blob); } catch { return false; }
-  p.url = img.src; p.cv = img; // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
+  p.url = img.src; p.cv = img; p._used = Date.now(); // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
+  makeThumbs(p); setTimeout(trimPhotos, 0);
   p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
   if (!(p.jid && !p.srvDone)) for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける（サーバーが読んでいる写真は待つ）
   if (!p.backedUp) uploadPhoto(p);
@@ -858,9 +867,60 @@ function nextPhotoToLoad(){
   const v = curViewShelf();
   return left.find(p => p === cur) || left.find(p => p.shelf === v) || left.slice().sort((a, b) => Math.abs((a.shelf | 0) - (v | 0)) - Math.abs((b.shelf | 0) - (v | 0)))[0];
 }
+/* ---- 写真のメモリ（2026-12-23）----
+   棚の写真は1枚で約17MBのメモリを使う。全部を開いたままにするとスマホのメモリが足りなくなるので、
+   ・カードの背表紙の小さい画像は、写真を開いたときに切り抜いて残す（スマホにも保存）
+   ・大きい写真は、今見ている棚と、読み取り・送信の途中の写真だけ開いておき、ほかは閉じる（必要になったらまた開く） */
+const KEEP_PHOTOS = 3;
+function thumbData(b){
+  if (b._th) return b._th;
+  const p = b.photo; if (!b.box || !p || !p.cv) return null;
+  try {
+    const pad = 4, x = Math.max(0, b.box.x1 - pad), y = Math.max(0, b.box.y1 - pad), w = Math.min(p.w - x, b.box.x2 - b.box.x1 + pad * 2), h = Math.min(p.h - y, b.box.y2 - b.box.y1 + pad * 2), sc = Math.min(1, 130 / h, 46 / w) * 2;
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+    drawPart(c.getContext("2d"), p, x, y, w, h, 0, 0, c.width, c.height);
+    b._th = {src: c.toDataURL("image/jpeg", 0.8), w: c.width / 2, h: c.height / 2}; c.width = 1; c.height = 1;
+  } catch (e) { return null; }
+  return b._th;
+}
+function makeThumbs(p){
+  if (!p.cv) return; let n = 0;
+  p.books.forEach(b => { if (b.box && !b._th && thumbData(b)) n++; });
+  if (n && db){ const m = {}; p.books.forEach(b => { if (b._th) m[b.id] = b._th; }); idb("images", "readwrite", st => st.put(m, "th:" + p.id)).catch(() => {}); }
+}
+async function loadThumbs(){
+  if (!db) return;
+  for (const p of photos){ try { const m = await idb("images", "readonly", st => st.get("th:" + p.id)); if (m) p.books.forEach(b => { if (!b._th && m[b.id]) b._th = m[b.id]; }); } catch (e) {} }
+}
+function photoPinned(p){
+  return p === cur || p.shelf === curViewShelf() || !p.backedUp || p.uploading || p.tiling || p.srv === "up" || p.shrinking || photoLoading.has(p) || (p._lockUntil || 0) > Date.now()
+    || (!p.jid && p.tiles && p.tiles.some(t => !t.done));
+}
+function trimPhotos(){
+  const open = photos.filter(p => p.cv && !photoPinned(p));
+  if (open.length <= KEEP_PHOTOS) return;
+  open.sort((a, b) => (a._used || 0) - (b._used || 0));
+  for (const p of open.slice(0, open.length - KEEP_PHOTOS)){
+    makeThumbs(p);
+    if (p.url && String(p.url).startsWith("blob:")){ try { URL.revokeObjectURL(p.url); } catch (e) {} }
+    p.cv = null; p.url = null;
+  }
+}
+const photoWant = []; let photoWantBusy = false;
+function wantPhoto(p){ // カードの背表紙の画像が無いとき、その写真を1枚ずつ開いて切り抜く
+  if (!p || p.cv || p._loadFail || photoWant.includes(p)) return;
+  photoWant.push(p); if (!photoWantBusy) pumpWant();
+}
+async function pumpWant(){
+  photoWantBusy = true;
+  while (photoWant.length){ const p = photoWant.shift(); if (p.cv || !photos.includes(p)) continue; const ok = await ensurePhoto(p); if (!ok) p._loadFail = true; await new Promise(r => setTimeout(r, 50)); }
+  photoWantBusy = false;
+}
 async function loadRestoredPhotos(){
-  const worker = async () => { for (let p; (p = nextPhotoToLoad()); ){ const ok = await ensurePhoto(p); if (!ok) p._loadFail = true; } };
-  await Promise.all([worker(), worker(), worker()]);
+  await loadThumbs(); renderAll();
+  const need = photos.filter(p => photoPinned(p) && !p.cv); // 今見ている棚と、途中の写真だけ先に開く
+  const worker = async () => { for (let p; (p = need.shift()); ){ const ok = await ensurePhoto(p); if (!ok) p._loadFail = true; } };
+  await Promise.all([worker(), worker()]);
 }
 function showInfo(t, stay){ const b = $("#banner"); b.textContent = t; b.style.display = "block"; b.style.background = "#e3f1eb"; b.style.color = "#1f6b52"; if (!stay) setTimeout(() => { if (b.textContent === t) hideBanner(); }, 10000); }
 
@@ -916,7 +976,7 @@ $("#clearYes").onclick = async () => {
 $("#cam").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
 $("#pick").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
 /* 写真の一部を描く（座標は元の写真の大きさで指定。読み取り後に縮めた写真にも対応） */
-function drawPart(ctx, p, x, y, w, h, dx, dy, dw, dh){ const k = (p.cv.naturalWidth || p.cv.width) / p.w; ctx.drawImage(p.cv, x*k, y*k, w*k, h*k, dx, dy, dw, dh); }
+function drawPart(ctx, p, x, y, w, h, dx, dy, dw, dh){ p._used = Date.now(); const k = (p.cv.naturalWidth || p.cv.width) / p.w; ctx.drawImage(p.cv, x*k, y*k, w*k, h*k, dx, dy, dw, dh); }
 /* 読み取りが終わった写真は半分の大きさにして、スマホのメモリを空ける（多くの棚を撮っても落ちないように） */
 const SHRINK = 0.5;
 /* 2026-12-18 直し：棚をたくさん読むと、iPhoneの「お絵かき用の画面（canvas）」のメモリが足りなくなり、写真が真っ黒になっていた。
@@ -1041,7 +1101,7 @@ async function deleteShelf(n){
   if (!photos.length){ shelfNo = 1; seq = 0; }
   else if (!photos.some(p => p.shelf === shelfNo)) shelfNo = Math.max(...photos.map(p => p.shelf));
   $("#viewer").hidden = true; list_reset(); paintShelfBar(); renderAll(); // 画面はすぐ変える。保存や控えの削除はそのあと裏で
-  for (const id of ids){ try { await idb("images", "readwrite", st => st.delete(id)); } catch (e) {} }
+  for (const id of ids){ try { await idb("images", "readwrite", st => { st.delete(id); st.delete("th:" + id); }); } catch (e) {} }
   if (!photos.length){
     try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
     call("clearBackup").catch(() => {});
@@ -1701,7 +1761,7 @@ function followShootingShelf(){
 }
 function gotoShelf(n){
   if (n == null || n === curViewShelf()) return;
-  viewShelf = n; photos.forEach(p => p.books.forEach(b => delete b.pinned)); list_reset();
+  viewShelf = n; photos.forEach(p => p.books.forEach(b => delete b.pinned)); list_reset(); setTimeout(trimPhotos, 500);
   const ps = shelfPhotos(n); if (!cur || !ps.includes(cur)){ cur = ps.length ? ps[0] : null; selected = null; }
   renderAllInner();
   const pg = $("#pager"); window.scrollTo(0, pg.getBoundingClientRect().top + window.scrollY - 4);
@@ -1829,6 +1889,7 @@ function showCheck(title, items, note){
     amzHtml(x.amz) + (x.old && x.old !== x.amz.title ? '<small>（前の判定：' + esc(x.old) + '）</small>' : "") +
     '<div class="rvbtn"><button class="ok' + (readMarks[b.id] === "ok" ? " on" : "") + '">○</button><button class="ng' + (readMarks[b.id] === "ng" ? " on" : "") + '">×</button></div></div></div>'; }).join("") || '<div class="note">本がありません。</div>';
   const draw = row => { const b = items[+row.dataset.i].b, cv = row.querySelector("canvas"); if (row._drawn) return; row._drawn = true;
+    if (b.box && b.photo && !b.photo.cv && !b.photo._loadFail){ row._drawn = false; ensurePhoto(b.photo).then(ok => { if (ok) draw(row); else { row._drawn = true; cv.replaceWith(Object.assign(document.createElement("small"), {textContent: "画像なし"})); } }); return; } // 閉じている写真は開いてから描く
     if (!b.box || !b.photo || !b.photo.cv){ cv.replaceWith(Object.assign(document.createElement("small"), {textContent: "画像なし"})); return; }
     const pad = 6, x = Math.max(0, b.box.x1 - pad), y = Math.max(0, b.box.y1 - pad), w = Math.min(b.photo.w - x, b.box.x2 - b.box.x1 + pad * 2), h = Math.min(b.photo.h - y, b.box.y2 - b.box.y1 + pad * 2);
     const sc = Math.min(2, 520 / h, 240 / w); cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc));
@@ -1845,9 +1906,9 @@ const rrNote = b => b.reread ? '<div class="note">🔁 Sonnetで読み直しま�
 function makeCard(b){
   const el = document.createElement("div"); el.className = "card";
   el.innerHTML = '<div class="row1"><div class="thumbs"></div><div class="body"></div></div>';
-  const th = el.querySelector(".thumbs"), cv = document.createElement("canvas");
-  if (b.box && b.photo.cv){ const pad=4, x=Math.max(0,b.box.x1-pad), y=Math.max(0,b.box.y1-pad), w=Math.min(b.photo.w-x,b.box.x2-b.box.x1+pad*2), h=Math.min(b.photo.h-y,b.box.y2-b.box.y1+pad*2), sc=Math.min(1,130/h,46/w)*2;
-    cv.width=Math.max(1,Math.round(w*sc)); cv.height=Math.max(1,Math.round(h*sc)); drawPart(cv.getContext("2d"), b.photo, x,y,w,h,0,0,cv.width,cv.height); cv.style.width=cv.width/2+"px"; cv.style.height=cv.height/2+"px"; }
+  const th = el.querySelector(".thumbs"), t = thumbData(b); let cv;
+  if (t){ cv = document.createElement("img"); cv.className = "spine"; cv.src = t.src; cv.style.width = t.w + "px"; cv.style.height = t.h + "px"; } // 背表紙の小さい画像（写真を閉じていても出せる）
+  else { cv = document.createElement("div"); cv.className = "thph"; if (b.box && b.photo && !b.photo.cv) wantPhoto(b.photo); } // まだ無い：写真を開いて作る（開けたらカードを作り直す）
   const loc = document.createElement("button"); loc.textContent = "棚の位置"; loc.onclick = () => openLocator(b);
   cv.onclick = () => openLocator(b);
   th.append(cv, loc); el._thumbs = th; el._body = el.querySelector(".body");
@@ -1909,7 +1970,7 @@ function updateCard(b){
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50, 55].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
-    (hit ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '" src="' + cardGraphSrc(b.asin) + '"><img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : "") +
+    (hit ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '"><img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
     '<button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
@@ -1920,7 +1981,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
-  const gim = el._body.querySelector("img.graph"); if (gim){ gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, false, cRange(b.asin)), {passive: true}); if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, false, cRange(b.asin)), {passive: true}); if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
@@ -2317,7 +2378,9 @@ async function relocate(b, t){
 }
 function openLocator(b){
   startScan(b);
-  if (!b.photo.cv){ showInfo("棚の写真を読み込んでいます…", true); const want = b; ensurePhoto(b.photo).then(ok => { hideBanner(); if (ok && want.photo.cv) openLocator(want); else showInfo("棚の写真を読み込めませんでした。電波のよいところで、もう一度押してください。"); }); return; }
+  photos.forEach(x => { if (x.shelf === b.photo.shelf) x._lockUntil = Date.now() + 10 * 60000; }); // 見ている間は閉じない
+  const needP = photos.filter(x => x.shelf === b.photo.shelf && !x.cv && !x._loadFail);
+  if (needP.length){ showInfo("棚の写真を読み込んでいます…", true); const want = b; Promise.all(needP.map(ensurePhoto)).then(() => { hideBanner(); if (want.photo.cv) openLocator(want); else showInfo("棚の写真を読み込めませんでした。電波のよいところで、もう一度押してください。"); }); return; }
   const p = b.photo; positions(p);
   $("#locTitle").textContent = b.title || b.t;
   $("#locWhere").textContent = b.row && b.row < 99
