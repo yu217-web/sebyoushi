@@ -647,13 +647,16 @@ const idb = (storeName, mode, fn) => new Promise((res, rej) => {
 });
 let saveWarned = false;
 function saveFailed(){ if (!saveWarned){ saveWarned = true; showBanner("この端末に保存できませんでした。画面を閉じるとデータが消えるので注意してください。"); } }
+/* 端末に保存する写真の名前は「番号＋撮った時刻」。番号だけだと、前の日の同じ番号の写真と取り違えるため（2026-12-23） */
+const photoKey = p => "ph:" + p.id + ":" + (p.t0 || 0);
+const thumbKey = p => "th:" + p.id + ":" + (p.t0 || 0);
 async function savePhotoImage(p){
   await dbReady;
   if (db){
     try {
       const blob = p.cv.toBlob ? await new Promise(r => p.cv.toBlob(r, "image/jpeg", 0.85)) : await (await fetch(p.cv.src)).blob();
       const buf = await blob.arrayBuffer();
-      await idb("images", "readwrite", st => st.put(buf, p.id));
+      await idb("images", "readwrite", st => st.put(buf, photoKey(p)));
     } catch (e) {}
   }
   uploadPhoto(p); // ドライブへは裏で送る
@@ -877,12 +880,13 @@ document.addEventListener("visibilitychange", () => {
 const photoLoading = new Map();
 async function loadOnePhoto(p){
   let blob = null, fromDrive = false;
-  if (db){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
+  if (db){ try { const buf = await idb("images", "readonly", s => s.get(photoKey(p))); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
+  if (!blob && db && !p.backedUp){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} } // 前の版で保存した、このスマホで撮ってまだ控えを送っていない写真だけ、番号の名前でも使う
   for (let k = 0; !blob && p.backedUp && k < 3; k++){ // ドライブの控えから取る（失敗したら2回までやり直す）
     try { const b64 = await call("loadBackupPhoto", p.id); if (b64){ blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); fromDrive = true; } } catch (e) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
   }
   if (!blob) return false;
-  if (db && fromDrive){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, p.id)).catch(() => {}); } catch (e) {} } // ドライブから取った写真は、次からこのスマホの中から読む
+  if (db && fromDrive){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, photoKey(p))).catch(() => {}); } catch (e) {} } // ドライブから取った写真は、次からこのスマホの中から読む
   let img; try { img = await loadImage(blob); } catch { return false; }
   p.url = img.src; p.cv = img; p._used = Date.now(); // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
   makeThumbs(p); setTimeout(trimPhotos, 0);
@@ -922,11 +926,11 @@ function thumbData(b){
 function makeThumbs(p){
   if (!p.cv) return; let n = 0;
   p.books.forEach(b => { if (b.box && !b._th && thumbData(b)) n++; });
-  if (n && db){ const m = {}; p.books.forEach(b => { if (b._th) m[b.id] = b._th; }); idb("images", "readwrite", st => st.put(m, "th:" + p.id)).catch(() => {}); }
+  if (n && db){ const m = {}; p.books.forEach(b => { if (b._th) m[b.id] = b._th; }); idb("images", "readwrite", st => st.put(m, thumbKey(p))).catch(() => {}); }
 }
 async function loadThumbs(){
   if (!db) return;
-  for (const p of photos){ try { const m = await idb("images", "readonly", st => st.get("th:" + p.id)); if (m) p.books.forEach(b => { if (!b._th && m[b.id]) b._th = m[b.id]; }); } catch (e) {} }
+  for (const p of photos){ try { const m = await idb("images", "readonly", st => st.get(thumbKey(p))); if (m) p.books.forEach(b => { if (!b._th && m[b.id]) b._th = m[b.id]; }); } catch (e) {} }
 }
 function photoPinned(p){
   return p === cur || p.shelf === curViewShelf() || !p.backedUp || p.uploading || p.tiling || p.srv === "up" || p.shrinking || photoLoading.has(p) || (p._lockUntil || 0) > Date.now()
@@ -1138,7 +1142,7 @@ async function deleteShelf(n){
   if (!photos.length){ shelfNo = 1; seq = 0; }
   else if (!photos.some(p => p.shelf === shelfNo)) shelfNo = Math.max(...photos.map(p => p.shelf));
   $("#viewer").hidden = true; list_reset(); paintShelfBar(); renderAll(); // 画面はすぐ変える。保存や控えの削除はそのあと裏で
-  for (const id of ids){ try { await idb("images", "readwrite", st => { st.delete(id); st.delete("th:" + id); }); } catch (e) {} }
+  for (const x of ps){ try { await idb("images", "readwrite", st => { st.delete(x.id); st.delete(photoKey(x)); st.delete(thumbKey(x)); }); } catch (e) {} }
   if (!photos.length){
     try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
     call("clearBackup").catch(() => {});
