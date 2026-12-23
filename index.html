@@ -1212,7 +1212,11 @@ async function readTile0(p, t){
       t._try = (t._try || 0) + 1;
       setTimeout(() => { readQ.push(tag(p, () => readTile(p, t))); pump(); }, 8000 * t._try);
       return;
-    } else showBanner(msg);
+    } else { // 3回やってもだめ：読んだことにしない（前は本が無いまま「読んだ」にしていた）（2026-12-23）
+      t._try = 0;
+      if (srvOn() && !RO){ p._toServer = true; showInfo(photoLabel(p) + "：電波が悪いので、つながったらサーバーに送り直して読みます"); renderAll(); return; } // 写真ごとサーバーへ（resubmitLocal）
+      setTimeout(() => { readQ.push(tag(p, () => readTile(p, t))); pump(); }, 60000); return; // サーバーが使えないときは、1分後にもう一度
+    }
   }
   if (probing){ // チャージを確認できた → 続きを全部読む
     probing = false; stopCreditWatch(); showBanner("クレジットを確認できました。続きを読んでいます");
@@ -1374,6 +1378,7 @@ function takePrice(max, fromEnd){
   return {asins, taken};
 }
 function pumpPrice(){
+  if (RO) return; // 見るだけモードでは値段も調べない
   if (halted || !priceQ.length) return;
   const due = lastBatchAt + 10600;
   if (!batchBusy){
