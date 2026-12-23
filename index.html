@@ -383,10 +383,25 @@ async function preWorker(){
     if (r && (r.skip || r.nokey || r.err)){ kgMem.delete(asin + "|" + rg); preStop = Date.now() + (r.nokey ? 3600000 : 120000); preQ.length = 0; } // 券が少ない・キーなし → しばらく先取りを休む
   }
 }
-const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => {
-  if (!e.isIntersecting) return; const a = e.target.dataset.asin;
-  if (a && !kgMem.has(a + "|" + cRange(a)) && !preQ.includes(a) && Date.now() >= preStop) { preQ.push(a); prePump(); } else if (a && kgData.has(a + "|" + cRange(a)) && !kgMem.has(a + "|" + cRange(a) + "|c") && Date.now() >= preStop) fetchCnt(a, true, cRange(a)); /* 値段のグラフが取れていて、出品者数がまだなら、画面の近くに来たカードだけ取る */ // 見えるたびに確かめるので、取れなかったカードも次に見えたときにもう一度取りに行く
-}), {rootMargin: "1200px 0px"}) : null;
+/* Keepaのグラフ（トークンを使う）は、スクロールが止まったときだけ、見えているカードと、その下3枚まで取る。
+   スクロールしている途中のカードは取らない（2026-12-23） */
+let scrollIdle = null;
+function settleSoon(){ clearTimeout(scrollIdle); scrollIdle = setTimeout(settleFetch, 700); }
+function settleFetch(){
+  if (Date.now() < preStop) return;
+  const vh = window.innerHeight, pick = []; let below = 0;
+  for (const im of document.querySelectorAll("#list img.graph[data-asin]")){
+    const r = im.getBoundingClientRect(); if (r.bottom < 0 || (!r.width && !r.height)) continue;
+    if (r.top < vh) pick.push(im.dataset.asin); else if (below++ < 3) pick.push(im.dataset.asin); else break;
+  }
+  preQ.length = 0; // 前に見ていた場所の順番待ちは捨てる
+  for (const a of pick){ const rg = cRange(a);
+    if (!kgMem.has(a + "|" + rg)){ if (!preQ.includes(a)) preQ.push(a); }
+    else if (kgData.has(a + "|" + rg) && !kgMem.has(a + "|" + rg + "|c")) fetchCnt(a, true, rg); }
+  prePump();
+}
+window.addEventListener("scroll", settleSoon, {passive: true});
+const preObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) settleSoon(); }, {rootMargin: "0px"}) : null; // カードが画面に出たら（スクロール以外で出たときも）、止まってから取る
 async function loadBigGraph(asin){
   const gi = $("#gvImg"), note = $("#gvNote"), my = ++kgSeq;
   gi.src = keepaGraph(asin, true); note.textContent = "ランキングの線を読み込み中…";
@@ -2032,7 +2047,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
-  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, true, cRange(b.asin)), {passive: true}); /* スクロールで指が触れただけでも取るので、トークンの残し分（50個）は守る（2026-12-23） */ if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin);  if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
