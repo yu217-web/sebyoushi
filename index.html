@@ -665,7 +665,7 @@ function smallJpeg(p){
   const sc = Math.min(1, 2400 / Math.max(p.w, p.h));
   const c = document.createElement("canvas"); c.width = Math.round(p.w*sc); c.height = Math.round(p.h*sc);
   c.getContext("2d").drawImage(p.cv, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", 0.8).split(",")[1];
+  const out = c.toDataURL("image/jpeg", 0.8).split(",")[1]; c.width = 0; c.height = 0; return out; // iPhoneは大きさを0にしないとメモリを返さない
 }
 async function uploadPhoto(p){
   if (p.backedUp || p.uploading || !p.cv) return;
@@ -919,7 +919,7 @@ function thumbData(b){
     const pad = 4, x = Math.max(0, b.box.x1 - pad), y = Math.max(0, b.box.y1 - pad), w = Math.min(p.w - x, b.box.x2 - b.box.x1 + pad * 2), h = Math.min(p.h - y, b.box.y2 - b.box.y1 + pad * 2), sc = Math.min(1, 130 / h, 46 / w) * 2;
     const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
     drawPart(c.getContext("2d"), p, x, y, w, h, 0, 0, c.width, c.height);
-    b._th = {src: c.toDataURL("image/jpeg", 0.8), w: c.width / 2, h: c.height / 2}; c.width = 1; c.height = 1;
+    b._th = {src: c.toDataURL("image/jpeg", 0.8), w: c.width / 2, h: c.height / 2}; c.width = 0; c.height = 0;
   } catch (e) { return null; }
   return b._th;
 }
@@ -1036,7 +1036,7 @@ function shrinkPhoto(p){
     if (!bl){ p.shrinking = false; return; }
     let im; try { im = await loadImage(bl); } catch (e) { p.shrinking = false; return; }
     const old = p.url; p.cv = im; p.url = im.src; p.shrinking = false;
-    if (c !== big){ c.width = 1; c.height = 1; } big.width = 1; big.height = 1; // canvas は手放す
+    if (c !== big){ c.width = 0; c.height = 0; } big.width = 0; big.height = 0; // canvas は手放す
     p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } });
     renderAll(); if (old && old.startsWith("blob:") && old !== im.src) setTimeout(() => URL.revokeObjectURL(old), 3000);
     setTimeout(trimPhotos, 0);
@@ -1044,6 +1044,15 @@ function shrinkPhoto(p){
 }
 const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
 
+async function previewUrl(cv, file){
+  try {
+    const sc = Math.min(1, 1600 / Math.max(cv.width, cv.height)), c = document.createElement("canvas");
+    c.width = Math.round(cv.width * sc); c.height = Math.round(cv.height * sc); c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height);
+    const bl = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85)); c.width = 0; c.height = 0;
+    if (bl) return URL.createObjectURL(bl);
+  } catch (e) {}
+  return URL.createObjectURL(file);
+}
 async function addPhoto(file){
   await restored;
   const myShelf = shelfNo;
@@ -1060,7 +1069,7 @@ async function addPhoto(file){
   let cv = document.createElement("canvas"); cv.width = w; cv.height = h; try { cv.getContext("2d").drawImage(bmp || img, 0, 0, w, h); } catch (e) {}
   if (bmp){ try { bmp.close(); } catch (e) {} }
   if (!canvasOk(cv)){ if (!img){ try { img = await loadImage(file); } catch { return showBanner("この写真は開けませんでした。"); } } cv.width = 1; cv.height = 1; cv = img; } // canvas が作れないほどメモリが少ないときは、画像のまま使う
-  if (!img) img = {src: URL.createObjectURL(file)};
+  if (!img) img = {src: await previewUrl(cv, file)}; // 画面に出すのは表示用の小さい写真（カメラの元の大きさだと1枚約48MB使う）（2026-12-23）
   await yieldUI();
   // 写真はすぐ画面に出す。段の区切り（AIに聞く・数秒）はそのあとで（2026-12-20）
   const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: myShelf, no: photos.filter(x => x.shelf === myShelf).length + 1, url: img.src, w, h, cv, books: [], tiles: [], tiling: true, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: false, model: shelfModel(myShelf)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
@@ -1095,7 +1104,8 @@ async function shelfTiles(cv, w, h){
   try {
     const s = Math.min(1, 1000 / Math.max(w, h)), c = document.createElement("canvas");
     c.width = Math.round(w * s); c.height = Math.round(h * s); c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height);
-    bands = await call("detectShelves", c.toDataURL("image/jpeg", 0.8).split(",")[1]);
+    const j = c.toDataURL("image/jpeg", 0.8).split(",")[1]; c.width = 0; c.height = 0;
+    bands = await call("detectShelves", j);
   } catch (e) { bands = []; }
   // 整える：0〜1000の範囲・上から順・小さすぎる段は捨てる・重なりはまとめる
   let b = (bands || []).map(r => [Math.max(0, Math.min(r[0], r[1])), Math.min(1000, Math.max(r[0], r[1]))]).filter(r => r[1] - r[0] >= 60).sort((a, c) => a[0] - c[0]);
@@ -1171,7 +1181,7 @@ function tileJpeg(p, t){
   c.width = Math.round(t.w*sc); c.height = Math.round(t.h*sc);
   drawPart(c.getContext("2d"), p, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
   const b64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
-  const out = {b64, w: c.width, h: c.height}; c.width = 1; c.height = 1; return out;
+  const out = {b64, w: c.width, h: c.height}; c.width = 0; c.height = 0; return out;
 }
 /* 電波が悪くてサーバーに送れなかった写真（スマホの中で読んでいる写真）は、あとでサーバーに送り直す。
    スマホで読むのは重くて遅く、画面を開いたままでないと進まないため（2026-12-23） */
@@ -1314,7 +1324,7 @@ async function doReread(b){
     const k = (p.cv.naturalWidth || p.cv.width) / p.w, sc = Math.min(2, 1400 / (h * k)) * k; // 元の写真の解像度のまま（長い辺は1400まで）
     const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc));
     drawPart(cv.getContext("2d"), p, x, y, w, h, 0, 0, cv.width, cv.height);
-    b64 = cv.toDataURL("image/jpeg", 0.9).split(",")[1];
+    b64 = cv.toDataURL("image/jpeg", 0.9).split(",")[1]; cv.width = 0; cv.height = 0;
   } catch (e) { return; }
   b.rereading = true; renderAll();
   let r = null; try { r = await call("rereadSpine", b64, {t: b.t, a: b.a, p: b.pub, v: b.v}); } catch (e) {}
@@ -1442,8 +1452,8 @@ async function splitReread(b){
   b.status = "looking"; b.splitting = true; b.pinned = true; renderAll();
   const c = document.createElement("canvas"), sc = Math.min(1568 / Math.max(w, h), 3);
   c.width = Math.round(w*sc); c.height = Math.round(h*sc); drawPart(c.getContext("2d"), p, x, y, w, h, 0, 0, c.width, c.height);
-  let found = [];
-  try { found = await call("readTile", c.toDataURL("image/jpeg", 0.9).split(",")[1], "accurate"); } catch (e) {}
+  let found = []; const j64 = c.toDataURL("image/jpeg", 0.9).split(",")[1]; c.width = 0; c.height = 0;
+  try { found = await call("readTile", j64, "accurate"); } catch (e) {}
   if (!found || found.length < 2){ // 分けられなかった → 元のまま
     b.status = b.asin ? "done" : "notfound"; b.splitting = false; b.splitDone = true; renderAll(); return;
   }
@@ -1483,9 +1493,10 @@ async function submitJob(p){
   try {
     const tiles = []; for (const t of p.tiles){ const j = tileJpeg(p, t); tiles.push({meta: {x: t.x, y: t.y, w: t.w, h: t.h, top: t.y <= 0, bottom: t.y + t.h >= p.h - 1, cw: j.w, ch: j.h, band: !!t.band}, b64: j.b64}); await new Promise(r => setTimeout(r, 0)); } // 1区画ごとに画面に返す（固まらないように）
     const ow = p.cv.naturalWidth || p.cv.width, oh = p.cv.naturalHeight || p.cv.height;
-    const c = document.createElement("canvas"); c.width = ow; c.height = oh; c.getContext("2d").drawImage(p.cv, 0, 0);
-    // 大きい写真のJPEG化は、画面を止めないやり方で（toDataURL だと数秒固まる）（2026-12-23）
-    const bl = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82)); c.width = 1; c.height = 1;
+    // 大きい写真のJPEG化は、画面を止めないやり方で（toDataURL だと数秒固まる）。写真がもう canvas なら、同じ大きさの canvas をもう1枚作らない（2026-12-23）
+    const own = !(p.cv instanceof HTMLCanvasElement && p.cv.width === ow && p.cv.height === oh);
+    const c = own ? document.createElement("canvas") : p.cv; if (own){ c.width = ow; c.height = oh; c.getContext("2d").drawImage(p.cv, 0, 0); }
+    const bl = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82)); if (own){ c.width = 0; c.height = 0; }
     if (!bl) throw new Error("写真を準備できませんでした");
     const photo = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(bl); });
     const meta = {tiles: tiles.map(t => t.meta), pw: p.w, ph: p.h, ow, oh, model: modelOf(p), reread: S.reread !== false, rank: S.rank || 0};
@@ -2165,6 +2176,7 @@ async function scanCanvas(cv){
     showScan("", '<span class="spinner"></span>バーコードの数字を読んでいます…');
     try { code = await call("readBarcodeImage", cv.toDataURL("image/jpeg", 0.85).split(",")[1]); } catch (err) {}
   }
+  cv.width = 0; cv.height = 0;
   if (!code) return showScan("ng", '<span class="big">読み取れませんでした</span><div>バーコードを画面の真ん中に大きく、ピントを合わせてもう一度撮ってください。</div>');
   onScan(code);
 }
@@ -2216,7 +2228,7 @@ function liveFrame(full){
 function liveTick(){
   if (liveBusy || !liveStream) return; liveBusy = true;
   try {
-    const cv = liveFrame(false); const code = cv ? decodeEAN13FromCanvas(cv) : null;
+    const cv = liveFrame(false); const code = cv ? decodeEAN13FromCanvas(cv) : null; if (cv){ cv.width = 0; cv.height = 0; }
     if (code){ if (navigator.vibrate) navigator.vibrate(60); stopLive(); onScan(code); return; }
   } catch (e) {}
   liveBusy = false;
@@ -2447,7 +2459,7 @@ async function relocate(b, t){
     const c = document.createElement("canvas"); c.width = Math.round(sw * sc); c.height = Math.round(sh * sc);
     drawPart(c.getContext("2d"), p, t.x1, t.y1, sw, sh, 0, 0, c.width, c.height);
     const r = await call("locateBook", c.toDataURL("image/jpeg", 0.88).split(",")[1], {t: b.title || b.t, a: b.a || "", p: b.pub || ""}, {w: c.width, h: c.height});
-    c.width = 1; c.height = 1;
+    c.width = 0; c.height = 0;
     b._relocTried = true;
     if (Array.isArray(r) && r.length === 4){
       b.box = {x1: t.x1 + r[0] * sw, y1: t.y1 + r[1] * sh, x2: t.x1 + r[2] * sw, y2: t.y1 + r[3] * sh};
