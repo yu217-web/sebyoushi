@@ -1084,6 +1084,22 @@ $("#clearYes").onclick = async () => {
 
 /* ---------- capture ---------- */
 $("#cam").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
+/* カメラを開く前に、いま要らない写真を手放す（2026-12-23）：iPhoneはカメラを開くとき、メモリが足りないと裏のツールを閉じてしまい、
+ * 戻ると開き直しになって撮った写真が消える。まだ送っていない写真・処理中の写真は残す。手放した写真は、あとで見るときに読み直す */
+function trimForCamera(){
+  photoWant.length = 0;
+  for (const p of photos){
+    if (!p.cv) continue;
+    if (!p.backedUp || p.uploading || p.tiling || p.srv === "up" || p.shrinking || photoLoading.has(p) || (!p.jid && p.tiles && p.tiles.some(t => !t.done))) continue;
+    try { makeThumbs(p); } catch (e) {}
+    if (p.url && String(p.url).startsWith("blob:")){ try { URL.revokeObjectURL(p.url); } catch (e) {} }
+    if (p.cv instanceof HTMLCanvasElement){ p.cv.width = 0; p.cv.height = 0; }
+    p.cv = null; p.url = null;
+  }
+  document.querySelectorAll("#stages img").forEach(el => { el.removeAttribute("src"); el.dataset.src = ""; }); // 「どの写真を出しているか」の印も消す（戻ったときに必ず出し直す）
+}
+document.querySelectorAll('label[for="cam"], label[for="scanCam"]').forEach(l => l.addEventListener("click", trimForCamera));
+window.addEventListener("focus", () => { if (photos.some(p => !p.cv && p.shelf === curViewShelf())) setTimeout(() => { try { paintViewer(); } catch (e) {} }, 300); }); // カメラから戻ったら、見ていた棚の写真を読み直す
 $("#pick").onchange = e => { [...e.target.files].forEach(addPhoto); e.target.value = ""; };
 /* 写真の一部を描く（座標は元の写真の大きさで指定。読み取り後に縮めた写真にも対応） */
 function drawPart(ctx, p, x, y, w, h, dx, dy, dw, dh){ p._used = Date.now(); const k = (p.cv.naturalWidth || p.cv.width) / p.w; ctx.drawImage(p.cv, x*k, y*k, w*k, h*k, dx, dy, dw, dh); }
@@ -1901,7 +1917,33 @@ function paintViewer(){
   const box = $("#stages"), want = list.map(p => stageFor(p, list.length > 1));
   [...box.children].forEach(c => { if (!want.includes(c)) c.remove(); });
   want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
-  $("#vinfo").innerHTML = list.map(photoInfo).join('<hr class="vsep">');
+  $("#vinfo").innerHTML = list.map(p => photoInfo(p) + (RO ? "" : '<div style="margin-top:6px"><button class="delPhoto" data-pid="' + p.id + '" style="font-size:13px;padding:4px 10px;border-radius:8px;border:1px solid #e03131;background:#fff;color:#e03131">🗑 ' + photoLabel(p) + 'の写真を消す</button></div>')).join('<hr class="vsep">');
+}
+/* 写真を1枚だけ消す（間違って違う写真を入れたとき）（2026-12-23）：その写真の本・結果・控えを消す。同じ棚のほかの写真は残り、番号は詰める */
+document.addEventListener("click", e => { const bt = e.target.closest(".delPhoto"); if (!bt) return; const p = photos.find(x => String(x.id) === bt.dataset.pid); if (p) deletePhoto(p); });
+async function deletePhoto(p){
+  if (!p || !photos.includes(p)) return;
+  if (RO) return showBanner("見るだけの画面では消せません。");
+  if (!confirm(photoLabel(p) + "の写真と、その写真の本（" + p.books.length + "冊）の結果を消しますか？\n元に戻せません。（同じ棚のほかの写真は残ります。今日の仕入れの冊数・見込み利益は残ります）")) return;
+  if (p.jid && !p.srvDone) call("jobCancel", [p.jid]).catch(() => {}); // サーバーで進んでいる仕事も止める（料金をかけない）
+  else if (!p.jid && (p.srv === "up" || p.uploading)){ const iv = setInterval(() => { if (p.jid){ clearInterval(iv); call("jobCancel", [p.jid]).catch(() => {}); } }, 1500); setTimeout(() => clearInterval(iv), 180000); } // 送っている途中なら、送り終わったら止める
+  p._deleted = true; photos.splice(photos.indexOf(p), 1); dropGone();
+  photos.filter(x => x.shelf === p.shelf).sort((a, b) => a.no - b.no).forEach((x, k) => { x.no = k + 1; }); // 番号を詰める
+  if (cur === p){ const ps = photos.filter(x => x.shelf === p.shelf); cur = ps.length ? ps[ps.length - 1] : (photos.length ? photos[photos.length - 1] : null); }
+  if (selected && selected.photo === p) selected = null;
+  if (p.cv instanceof HTMLCanvasElement){ p.cv.width = 0; p.cv.height = 0; } if (p.url && String(p.url).startsWith("blob:")){ try { URL.revokeObjectURL(p.url); } catch (e) {} } p.cv = null;
+  if (!photos.length){ shelfNo = Math.max(1, shelfNo); }
+  list_reset(); paintShelfBar(); renderAll(); // 画面はすぐ変える。保存や控えの削除はそのあと裏で
+  try { await idb("images", "readwrite", st => { st.delete(p.id); st.delete(photoKey(p)); st.delete(thumbKey(p)); }); } catch (e) {}
+  if (!photos.length){
+    try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
+    localSaved = new Map(); lastDriveBody = null;
+    call("clearBackup").catch(() => {});
+    savedLocal = savedDrive = null; dirty = false;
+  } else {
+    call("deleteBackupPhotos", [p.id]).catch(() => {});
+    dirty = true; saveNow(); clearTimeout(driveTimer); driveTimer = null; saveDrive();
+  }
 }
 // 古い区切りで読んだ写真を、段ごとの区切りで読み直す（読めている本は重複しないので、読み落としだけが増える）
 document.addEventListener("click", async e => {
