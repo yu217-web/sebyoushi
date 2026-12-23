@@ -663,8 +663,25 @@ function snapshot(){
   return {
     v: 1, dev: DEV_ID, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
     photos: photos.map(p => ({id:p.id, shelf:p.shelf, no:p.no, w:p.w, h:p.h, tiles:p.tiles, t0:p.t0, t1:p.t1, backedUp:!!p.backedUp, edgeRedo:!!p.edgeRedo, banded:!!p.banded, tReadEnd:p.tReadEnd||null, tRead0:p.tRead0||null, model:p.model||null, jid:p.jid||null, srvDone:!!p.srvDone})),
-    books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating") o[k] = b[k]; o.pid = p.id; return o; }))
+    books: photos.flatMap(p => p.books.map(b => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating" && k !== "_th") o[k] = b[k]; o.pid = p.id; return o; }))
   };
+}
+let lastDriveBody = "";
+/* 控えは縮めて送る（約4.7MB → 1MBほど）。サーバーが写真の枚数を数えられるように、枚数ぶんの photos は外に残す（2026-12-23） */
+async function packState(sn){
+  const s = JSON.stringify(sn);
+  if (!window.CompressionStream || s.length < 200000) return s;
+  try {
+    const u = new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+    let bin = ""; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return JSON.stringify({gz: btoa(bin), dev: sn.dev, savedAt: sn.savedAt, photos: sn.photos.map(() => 0)});
+  } catch (e) { return s; }
+}
+async function unpackState(j){
+  if (!j) return null;
+  const o = JSON.parse(j); if (!o || !o.gz) return o;
+  const bin = atob(o.gz), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
 }
 let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false, remoteOk = false;
 let savedLocal = null, savedDrive = null, driveErr = false;
@@ -674,7 +691,7 @@ function saveSoon(){
   if (restoring) return; dirty = true;
   const busy = workBusy();
   if (!saveTimer || !busy){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, busy ? 5000 : 600); }
-  if (!driveTimer) driveTimer = setTimeout(saveDrive, busy ? 20000 : 3000);
+  if (!driveTimer) driveTimer = setTimeout(saveDrive, busy ? 60000 : 5000); // 控えは数MBあるので、処理中は1分に1回まで
 }
 async function saveNow(){
   clearTimeout(saveTimer); saveTimer = null;
@@ -689,12 +706,16 @@ async function saveDrive(){
   if (driveBusy){ driveTimer = setTimeout(saveDrive, 3000); return; }
   if (!dirty) return;
   if (!remoteOk){ // 控えをまだ読めていない → 先に読めるか確かめる（読めないうちに上書きしない）
-    try { const j = await call("loadBackupState"); const r = j ? JSON.parse(j) : null; if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } if (remoteIsNewer(r)){ openRemote(); return; } remoteOk = true; }
+    try { const j = await call("loadBackupState"); const r = await unpackState(j); if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } if (remoteIsNewer(r)){ openRemote(); return; } remoteOk = true; }
     catch (e) { driveTimer = setTimeout(saveDrive, 15000); return; }
   }
   dirty = false; driveBusy = true;
   photos.forEach(p => { if (!p.backedUp) uploadPhoto(p); });
-  try { const sn = snapshot(); await call("saveBackupState", JSON.stringify(sn)); savedDrive = new Date(); driveErr = false; baseSavedAt = Math.max(baseSavedAt, sn.savedAt); }
+  try {
+    const sn = snapshot(), same = JSON.stringify(Object.assign({}, sn, {savedAt: 0, curId: 0}));
+    if (same === lastDriveBody){ driveBusy = false; paintSaveStat(); return; } // 前に送ったときから変わっていなければ送らない（2026-12-23）
+    await call("saveBackupState", await packState(sn)); lastDriveBody = same;
+    savedDrive = new Date(); driveErr = false; baseSavedAt = Math.max(baseSavedAt, sn.savedAt); }
   catch (e) { driveErr = true; dirty = true; driveTimer = setTimeout(saveDrive, 15000); }
   driveBusy = false; paintSaveStat();
 }
@@ -775,7 +796,7 @@ const restored = (async () => {
       showInfo("前回のデータを確認しています…", true);
       let remote = null;
       for (let i = 0; i < 3; i++){
-        try { const j = await call("loadBackupState"); remote = j ? JSON.parse(j) : null; remoteOk = true; break; }
+        try { const j = await call("loadBackupState"); remote = await unpackState(j); remoteOk = true; break; }
         catch (e) { await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
       }
       st = nP(remote) > 0 ? remote : (nP(local) > 0 ? local : null); fromRemote = st === remote;
@@ -817,7 +838,7 @@ function remoteIsNewer(remote){
 }
 async function fetchRemote(){
   for (let i = 0; i < 3; i++){
-    try { const j = await call("loadBackupState"); return { ok: true, remote: j ? JSON.parse(j) : null }; }
+    try { const j = await call("loadBackupState"); return { ok: true, remote: await unpackState(j) }; }
     catch (e) { await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
   }
   return { ok: false };
