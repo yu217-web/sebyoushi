@@ -353,7 +353,7 @@ async function kgLoadCache(){
   } catch (e) {}
 }
 setTimeout(kgLoadCache, 0);
-function fetchBig(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); fetchCnt(asin, pre, rg); } return r; })); return kgMem.get(k); }
+function fetchBig(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); fetchCnt(asin, true, rg); /* 出品者数は、いつもトークンの残し分を守って取る */ } return r; })); return kgMem.get(k); }
 /* 出品者数（新品・中古）のグラフ。値段のグラフが取れたあとに取る（2026-12-23） */
 function fetchCnt(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg + "|c"; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre, "cnt").catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
 /* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
@@ -2032,7 +2032,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
-  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, false, cRange(b.asin)), {passive: true}); if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
+  const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin); gim.addEventListener("touchstart", () => fetchBig(b.asin, true, cRange(b.asin)), {passive: true}); /* スクロールで指が触れただけでも取るので、トークンの残し分（50個）は守る（2026-12-23） */ if (preObs) preObs.observe(gim); paintCnt(b.asin); } // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
   const ci = el._body.querySelector(".cost .ci");
