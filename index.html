@@ -654,7 +654,7 @@ async function uploadPhoto(p){
   p.uploading = true;
   try { await call("saveBackupPhoto", p.id, smallJpeg(p)); p.backedUp = true; saveSoon(); }
   catch (e) { /* 次の保存のときにもう一度送る */ }
-  finally { p.uploading = false; paintSaveStat(); }
+  finally { p.uploading = false; paintSaveStat(); setTimeout(trimPhotos, 0); } // 送り終わった写真は閉じてよい
 }
 /* このスマホの目印（どのスマホが保存したデータかを見分ける）（2026-12-22） */
 const DEV_ID = (() => { try { let d = localStorage.getItem("bbs_dev"); if (!d){ d = Math.random().toString(36).slice(2, 10); localStorage.setItem("bbs_dev", d); } return d; } catch (e) { return "x"; } })();
@@ -995,6 +995,7 @@ function shrinkPhoto(p){
     if (c !== big){ c.width = 1; c.height = 1; } big.width = 1; big.height = 1; // canvas は手放す
     p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } });
     renderAll(); if (old && old.startsWith("blob:") && old !== im.src) setTimeout(() => URL.revokeObjectURL(old), 3000);
+    setTimeout(trimPhotos, 0);
   }, "image/jpeg", 0.9);
 }
 const loadImage = f => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
@@ -1431,10 +1432,13 @@ const newJid = () => { const a = new Uint8Array(10); crypto.getRandomValues(a); 
 async function submitJob(p){
   p.jid = newJid(); p.srv = "up"; renderAll();
   try {
-    const tiles = p.tiles.map(t => { const j = tileJpeg(p, t); return {meta: {x: t.x, y: t.y, w: t.w, h: t.h, top: t.y <= 0, bottom: t.y + t.h >= p.h - 1, cw: j.w, ch: j.h, band: !!t.band}, b64: j.b64}; });
+    const tiles = []; for (const t of p.tiles){ const j = tileJpeg(p, t); tiles.push({meta: {x: t.x, y: t.y, w: t.w, h: t.h, top: t.y <= 0, bottom: t.y + t.h >= p.h - 1, cw: j.w, ch: j.h, band: !!t.band}, b64: j.b64}); await new Promise(r => setTimeout(r, 0)); } // 1区画ごとに画面に返す（固まらないように）
     const ow = p.cv.naturalWidth || p.cv.width, oh = p.cv.naturalHeight || p.cv.height;
     const c = document.createElement("canvas"); c.width = ow; c.height = oh; c.getContext("2d").drawImage(p.cv, 0, 0);
-    const photo = c.toDataURL("image/jpeg", 0.82).split(",")[1]; c.width = 1; c.height = 1;
+    // 大きい写真のJPEG化は、画面を止めないやり方で（toDataURL だと数秒固まる）（2026-12-23）
+    const bl = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82)); c.width = 1; c.height = 1;
+    if (!bl) throw new Error("写真を準備できませんでした");
+    const photo = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(bl); });
     const meta = {tiles: tiles.map(t => t.meta), pw: p.w, ph: p.h, ow, oh, model: modelOf(p), reread: S.reread !== false, rank: S.rank || 0};
     let ok = false;
     for (let i = 0; i < 3 && !ok; i++){
