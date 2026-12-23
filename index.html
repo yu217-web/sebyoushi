@@ -92,7 +92,8 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0}
   input,select,textarea{font-size:16px !important}
   button,a,label,.card,.cand,.stage rect{touch-action:manipulation}
-  .card.hit{border-color:var(--hit);box-shadow:0 0 0 2px rgba(47,158,68,.2)} .card.sel{border-color:var(--sel)}
+  .card.hit{border-color:var(--hit);box-shadow:0 0 0 2px rgba(47,158,68,.2)}
+  .card.hit.nosell{border-color:#7048e8;box-shadow:0 0 0 2px rgba(112,72,232,.22);background:#f6f3ff} .card.hit.nosell .badge.bh{background:#7048e8} /* 出品者なし・コレクターだけ・「可」だけ・データなしのヒット（2026-12-23） */ .card.sel{border-color:var(--sel)}
   .row1{display:flex;gap:10px}
   .thumbs{flex:none;width:52px;display:flex;flex-direction:column;align-items:center;gap:4px}
   .thumbs canvas{max-width:46px;max-height:130px;border-radius:4px;background:var(--line)} .thumbs img{width:46px;border-radius:3px}
@@ -1855,7 +1856,7 @@ function makeCard(b){
 function updateCard(b){
   const el = b.el, hit = hitB(b);
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // 入力中は書き換えない
-  el.classList.toggle("hit", hit); el.classList.toggle("sel", b === selected);
+  el.classList.toggle("hit", hit); el.classList.toggle("nosell", !!(hit && b.status !== "notfound" && mainHit(b) && S.noSellerHit && (noSeller(b) || onlyAcc(b) || noData(b)))); el.classList.toggle("sel", b === selected);
   if (b.image && !el._img){ const im = document.createElement("img"); im.src = b.image; im.onclick = () => openLocator(b); el._thumbs.prepend(im); el._img = im; }
   const where = b.row && b.row < 99 ? photoLabel(b.photo) + "・上から" + b.row + "段目・左から" + b.idx + "冊目" : photoLabel(b.photo);
   // 「要確認」は本当に怪しいものだけ：AmazonのタイトルとAIが読んだタイトルが合わない／候補が複数で選んでいない
