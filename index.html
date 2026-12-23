@@ -89,7 +89,7 @@
   .filters{display:flex;gap:6px;margin:12px 0 4px;flex-wrap:wrap}
   .chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:6px 12px;font-size:13px}
   .chip.on{background:var(--green);border-color:var(--green);color:#fff}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0;content-visibility:auto;contain-intrinsic-size:auto 640px} /* 画面の外のカードは、ブラウザが描くのを後回しにする（軽くするため）（2026-12-23） */
   input,select,textarea{font-size:16px !important}
   button,a,label,.card,.cand,.stage rect{touch-action:manipulation}
   .card.hit{border-color:var(--hit);box-shadow:0 0 0 2px rgba(47,158,68,.2)}
@@ -878,7 +878,7 @@ document.addEventListener("visibilitychange", () => {
 });
 /* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
 const photoLoading = new Map();
-async function loadOnePhoto(p){
+async function loadOnePhoto(p, quiet){
   let blob = null, fromDrive = false;
   if (db){ try { const buf = await idb("images", "readonly", s => s.get(photoKey(p))); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
   if (!blob && db && !p.backedUp){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} } // 前の版で保存した、このスマホで撮ってまだ控えを送っていない写真だけ、番号の名前でも使う
@@ -890,10 +890,10 @@ async function loadOnePhoto(p){
   let img; try { img = await loadImage(blob); } catch { return false; }
   p.url = img.src; p.cv = img; p._used = Date.now(); // 読み込んだ写真は、canvas ではなく画像のまま使う（メモリ不足で真っ黒にならないように）
   makeThumbs(p); setTimeout(trimPhotos, 0);
-  p.books.forEach(b => { if (b.el){ b.el.remove(); b.el = null; } }); // 切り抜きを付け直す
+  refreshThumbs(p); // カードはそのまま、背表紙の画像だけ入れる（前はカードを全部作り直していて重かった）
   if (!(p.jid && !p.srvDone)) for (const t of p.tiles) if (!t.done) readQ.push(tag(p, () => readTile(p, t))); // 途中だった読み取りを続ける（サーバーが読んでいる写真は待つ）
   if (!p.backedUp) uploadPhoto(p);
-  renderAll(); pump();
+  if (!quiet) renderAll(); pump();
   return true;
 }
 function ensurePhoto(p){
@@ -922,6 +922,10 @@ function thumbData(b){
     b._th = {src: c.toDataURL("image/jpeg", 0.8), w: c.width / 2, h: c.height / 2}; c.width = 1; c.height = 1;
   } catch (e) { return null; }
   return b._th;
+}
+function refreshThumbs(p){
+  p.books.forEach(b => { if (!b.el || !b.el._thumbs) return; const ph = b.el._thumbs.querySelector(".thph"); const t = ph && thumbData(b); if (!t) return;
+    const im = document.createElement("img"); im.className = "spine"; im.src = t.src; im.style.width = t.w + "px"; im.style.height = t.h + "px"; im.onclick = () => openLocator(b); ph.replaceWith(im); });
 }
 function makeThumbs(p){
   if (!p.cv) return; let n = 0;
@@ -953,7 +957,7 @@ function wantPhoto(p){ // カードの背表紙の画像が無いとき、その
 }
 async function pumpWant(){
   photoWantBusy = true;
-  while (photoWant.length){ const p = photoWant.shift(); if (p.cv || !photos.includes(p)) continue; const ok = await ensurePhoto(p); if (!ok) p._loadFail = true; await new Promise(r => setTimeout(r, 50)); }
+  while (photoWant.length){ const p = photoWant.shift(); if (p.cv || !photos.includes(p)) continue; let ok = false; if (photoLoading.has(p)) ok = await photoLoading.get(p); else { const pr = loadOnePhoto(p, true).catch(() => false).finally(() => photoLoading.delete(p)); photoLoading.set(p, pr); ok = await pr; } if (!ok) p._loadFail = true; await new Promise(r => setTimeout(r, 80)); }
   photoWantBusy = false;
 }
 async function loadRestoredPhotos(){
@@ -1928,7 +1932,7 @@ function paintList(){
       const t = shelfName(lastShelf) + "（" + n + "冊）"; if (h.textContent !== t) h.textContent = t;
       want.push(h);
     }
-    if (!b.el) b.el = makeCard(b); updateCard(b); want.push(b.el);
+    if (!b.el){ b.el = makeCard(b); updateCard(b); if (cardObs) cardObs.observe(b.el); } else if (!cardObs || b.el._near) updateCard(b); else b.el._stale = true; want.push(b.el); // 画面の外のカードは、近づいたときに書き換える
   }
   if (grouped && busy){ list._wait = list._wait || Object.assign(document.createElement("div"), {className: "empty", innerHTML: '<span class="spinner"></span>まだ読み取り・検索中の写真があります'}); want.push(list._wait); }
   [...list.children].forEach(c => { if (!want.includes(c)) c.remove(); });
@@ -1978,15 +1982,19 @@ function showCheck(title, items, note){
   $("#rvClose").onclick = () => { v.classList.remove("on"); io.disconnect(); list.innerHTML = ""; };
 }
 const rrNote = b => b.reread ? '<div class="note">🔁 Sonnetで読み直しました（前の読み：「' + esc([b.reread.t, b.reread.v].filter(Boolean).join(" ")) + '」）</div>' : "";
+/* カードが画面の近くにあるかを見張る：近くのカードだけ書き換える・背表紙の画像が無ければ写真を開く（2026-12-23） */
+var cardObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => { const el = e.target, b = el._b; el._near = e.isIntersecting; if (!e.isIntersecting || !b) return;
+  if (el._stale){ el._stale = false; updateCard(b); }
+  if (b.box && b.photo && !b.photo.cv && !b._th && el._thumbs && el._thumbs.querySelector(".thph")) wantPhoto(b.photo); }), {rootMargin: "1200px 0px"}) : null;
 function makeCard(b){
   const el = document.createElement("div"); el.className = "card";
   el.innerHTML = '<div class="row1"><div class="thumbs"></div><div class="body"></div></div>';
   const th = el.querySelector(".thumbs"), t = thumbData(b); let cv;
   if (t){ cv = document.createElement("img"); cv.className = "spine"; cv.src = t.src; cv.style.width = t.w + "px"; cv.style.height = t.h + "px"; } // 背表紙の小さい画像（写真を閉じていても出せる）
-  else { cv = document.createElement("div"); cv.className = "thph"; if (b.box && b.photo && !b.photo.cv) wantPhoto(b.photo); } // まだ無い：写真を開いて作る（開けたらカードを作り直す）
+  else { cv = document.createElement("div"); cv.className = "thph"; } // まだ無い：カードが画面の近くに来たら、写真を開いて作る（cardObs）
   const loc = document.createElement("button"); loc.textContent = "棚の位置"; loc.onclick = () => openLocator(b);
   cv.onclick = () => openLocator(b);
-  th.append(cv, loc); el._thumbs = th; el._body = el.querySelector(".body");
+  th.append(cv, loc); el._thumbs = th; el._body = el.querySelector(".body"); el._b = b;
   return el;
 }
 function updateCard(b){
