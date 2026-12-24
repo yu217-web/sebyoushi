@@ -2340,10 +2340,10 @@ function startLive(){
   if (broken || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("#scanCam").click(); return; } // この端末では使えない → 写真で
   $("#live").classList.add("on"); $("#liveMsg").textContent = "カメラを準備しています…";
   const v0 = $("#liveV"); v0.muted = true; v0.setAttribute("playsinline", ""); v0.setAttribute("muted", "");
-  // 6秒たっても映像が来なければ、この画面ではカメラが使えないとみなす（真っ暗のまま待たせない）
+  // 10秒たっても映像が来なければ、この画面ではカメラが使えないとみなす（真っ暗のまま待たせない）
   clearTimeout(liveWatch);
-  liveWatch = setTimeout(() => { if ($("#live").classList.contains("on") && !($("#liveV").videoWidth > 0)) liveFail("映像が来ませんでした"); }, 6000);
-  navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}})
+  liveWatch = setTimeout(() => { if ($("#live").classList.contains("on") && !($("#liveV").videoWidth > 0)) liveFail("映像が来ませんでした"); }, 10000); // 外側のカメラを探して開き直す分、少し長く待つ
+  openBackCam()
     .then(st => {
       liveStream = st; const v = $("#liveV"); v.srcObject = st; v.play().catch(() => {});
       $("#liveMsg").textContent = "バーコードを白い枠の中に、赤い線に合わせて写してください";
@@ -2352,6 +2352,30 @@ function startLive(){
     .catch(err => liveFail(err && err.name));
 }
 let liveWatch = null;
+/* 外側（背面）のカメラを開く（2026-12-24）：Androidでは「できれば外側」と頼んでも内側のカメラが開くことがあった。
+ * ①前に使えた外側のカメラ → ②「外側だけ」と頼む → ③できれば外側 の順に開き、それでも内側なら、カメラの名前（back・背面など）で外側を探して開き直す。
+ * 外側が開けたら覚えておき、次からはそのカメラを開く */
+function camIsFront(st){ try { const tr = st.getVideoTracks()[0], s = tr.getSettings ? tr.getSettings() : {}; if (s.facingMode) return s.facingMode === "user"; return /front|user|前面|内側|インカメ/i.test(tr.label || ""); } catch (e) { return false; } }
+async function openBackCam(){
+  const tryOpen = v => navigator.mediaDevices.getUserMedia({audio: false, video: Object.assign({width: {ideal: 1920}, height: {ideal: 1080}}, v)});
+  const stop = st => { try { st.getTracks().forEach(t => t.stop()); } catch (e) {} };
+  const keep = st => { try { const id = st.getVideoTracks()[0].getSettings().deviceId; if (id) localStorage.setItem("bbs_cam_id", id); } catch (e) {} return st; };
+  let saved = null; try { saved = localStorage.getItem("bbs_cam_id"); } catch (e) {}
+  if (saved){ try { const st = await tryOpen({deviceId: {exact: saved}}); if (!camIsFront(st)) return st; stop(st); } catch (e) { if (e && e.name === "NotAllowedError") throw e; } }
+  let st = null;
+  try { st = await tryOpen({facingMode: {exact: "environment"}}); } catch (e) { if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) throw e; }
+  if (!st) st = await tryOpen({facingMode: {ideal: "environment"}});
+  if (camIsFront(st)){
+    try {
+      const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+      const cur = st.getVideoTracks()[0].getSettings().deviceId;
+      const back = ds.find(d => /back|rear|environment|背面|外側/i.test(d.label)) || ds.find(d => d.deviceId && d.deviceId !== cur && !/front|user|前面|内側/i.test(d.label));
+      if (back && back.deviceId){ const st2 = await tryOpen({deviceId: {exact: back.deviceId}}); if (!camIsFront(st2)){ stop(st); return keep(st2); } stop(st2); }
+    } catch (e) {}
+    return st; // 外側が見つからなければ、開けたカメラで続ける
+  }
+  return keep(st);
+}
 function liveFail(why){
   clearTimeout(liveWatch);
   try { localStorage.setItem("bbs_live_ng", "1"); } catch (e) {}
