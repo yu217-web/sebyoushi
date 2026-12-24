@@ -1750,7 +1750,33 @@ function volHit(b){
   if (b.status !== "notfound" || !b.numVar || !b.cands || b.chosen) return null;
   return b.cands.find(c => c.pv != null && (candProfit(b, c) ?? -1) >= S.profit && !(S.rank > 0 && c.rank != null && c.rank > S.rank)) || null;
 }
-function hitB(b){ return (b.status === "done" && isHit(b)) || !!volHit(b); }
+function hitB(b){ if (b.photo && dupMap(b.photo.shelf).has(b)) return false; return (b.status === "done" && isHit(b)) || !!volHit(b); }
+/* 写真の重なり（2026-12-24）：同じ棚のとなり合う写真で、重なる部分（前の写真の下か右・次の写真の上か左。本の真ん中で見る）に同じ本があれば、1冊が2回写ったものとして1冊にまとめる。
+ * ほぼ同じ写真を2回入れたとき（同じ本が6割以上）も、同じ本は1冊にまとめる。重ならない場所にある同じ本は、本当に別の本として全部出す。
+ * まとめた本は1冊ずつ組にする（本当に2冊並んでいるときに2冊とも消さない）。まとめた本のカードには「重なり」と出す */
+let dupGen = 0; const dupCache = new Map();
+function dupMap(shelf){
+  const c = dupCache.get(shelf); if (c && c.gen === dupGen) return c.m;
+  const m = new Map(), rev = new Map();
+  const ps = photos.filter(p => p.shelf === shelf).sort((a, b) => a.no - b.no);
+  const key = b => b.status === "done" && b.asin ? b.asin : null;
+  for (let i = 1; i < ps.length; i++){
+    const p = ps[i - 1], q = ps[i];
+    const pa = new Map(); for (const b of p.books){ const k = key(b); if (k){ if (!pa.has(k)) pa.set(k, []); pa.get(k).push(b); } }
+    const qa = q.books.filter(b => key(b)); if (!qa.length || !pa.size) continue;
+    const qs = new Set(qa.map(key)); let shared = 0; pa.forEach((v, k) => { if (qs.has(k)) shared++; });
+    const near = shared >= 5 && shared >= 0.6 * Math.min(pa.size, qs.size);
+    for (const b of qa){
+      const cs = pa.get(key(b)); if (!cs || !cs.length) continue;
+      const ci = near ? 0 : cs.findIndex(x => x.box && b.box && p.w && p.h && q.w && q.h && ((x.box.y1 + x.box.y2 > p.h * 1.2 && b.box.y1 + b.box.y2 < q.h * 0.8) || (x.box.x1 + x.box.x2 > p.w * 1.2 && b.box.x1 + b.box.x2 < q.w * 0.8)));
+      if (ci < 0) continue;
+      const x = cs.splice(ci, 1)[0]; let root = x; while (m.has(root)) root = m.get(root);
+      m.set(b, root); if (!rev.has(root)) rev.set(root, [root.photo]); rev.get(root).push(q);
+    }
+  }
+  m.rev = rev; dupCache.set(shelf, { gen: dupGen, m }); return m;
+}
+function dupNote(b){ if (!b.photo) return ""; const ph = dupMap(b.photo.shelf).rev.get(b); return ph ? "（" + ph.map(photoLabel).join("・") + "の重なりで1冊）" : ""; }
 /* 背表紙の書名とAmazonの書名がはっきり違う本は、ヒットにしない（2026-12-18）
  * 例：「WORLD CAR GUIDE MINI」→『The Economist』、「本の雑誌 2025 12」→『本の雑誌 2026年12月号』
  * Amazonの書名（副題の前）が背表紙に入っている、または一致度が高く、背表紙の数字（巻・年・号）もAmazonの書名にあるときだけ「同じ本」とみなす。
@@ -1834,6 +1860,7 @@ function renderAll(){
   if (anc && anc.isConnected && anc.closest("#list")){ const d = anc.getBoundingClientRect().top - ancTop; if (Math.abs(d) > 1) window.scrollBy(0, d); }
 }
 function renderAllInner(){
+  dupGen++;
   saveSoon();
   const all = photos.flatMap(p => p.books);
   $("#sBooks").textContent = all.length;
@@ -2138,7 +2165,7 @@ function updateCard(b){
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // 入力中は書き換えない
   el.classList.toggle("hit", hit); el.classList.toggle("nosell", !!(hit && b.status !== "notfound" && mainHit(b) && S.noSellerHit && (noSeller(b) || onlyAcc(b) || noData(b)))); el.classList.toggle("sel", b === selected);
   if (b.image && !el._img){ const im = document.createElement("img"); im.src = b.image; im.onclick = () => openLocator(b); el._thumbs.prepend(im); el._img = im; }
-  const where = b.row && b.row < 99 ? photoLabel(b.photo) + "・上から" + b.row + "段目・左から" + b.idx + "冊目" : photoLabel(b.photo);
+  const where = (b.row && b.row < 99 ? photoLabel(b.photo) + "・上から" + b.row + "段目・左から" + b.idx + "冊目" : photoLabel(b.photo)) + dupNote(b);
   // 「要確認」は本当に怪しいものだけ：AmazonのタイトルとAIが読んだタイトルが合わない／候補が複数で選んでいない
   const conf = b.status === "notfound" ? "見つからず" : b.status === "error" ? "検索失敗"
     : (b.status === "done" && b.error) ? "価格取得待ち"
