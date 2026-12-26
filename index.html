@@ -227,6 +227,7 @@
     <div class="stat"><b id="sAvg">–</b><span>秒／枚</span></div>
   </div>
   <div id="saveStat"></div>
+  <div id="pendWarn" hidden style="background:#fff3cd;border:1px solid #e0b100;border-radius:8px;padding:10px;margin:8px 0;font-size:14px;line-height:1.5">前のスマホで撮った写真（<b class="pw-n">0</b>枚）の結果が、まだ届いていません。<br>前のスマホでツールを開いて、電波のいい所で少し待ってください。届いたら、ここに自動で出ます。<br><button class="pw-skip" style="margin-top:6px">気にせず、このスマホで続ける</button></div>
   <div class="tabs" id="tabs"></div>
   <div class="viewer" id="viewer" hidden>
     <div id="stages"></div>
@@ -435,12 +436,12 @@ const API = (() => {
 /* 本を調べる・読み取るなどは Cloudflare の新しいサーバーへ（速い）。写真の保存・設定などは今までどおり Google へ。
  * 新しいサーバーにつながらないときは、自動で Google に切り替える（2026-12-21） */
 const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
-const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind"]);
-const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind"]); // Google には無い（新しいサーバーだけ）
+const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear"]);
+const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear"]); // Google には無い（新しいサーバーだけ）
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 /* 見るだけモード（URLに ?ro）：サーバーへの保存・送信をしない。パソコンで調べるときに、スマホのデータを上書きしないため（2026-12-23） */
 const RO = /[?&]ro(&|$)/.test(location.search);
-const RO_BLOCK = new Set(["keepaGraph", "saveBackupState", "saveBackupPhoto", "saveSettings", "clearBackup", "deleteBackupPhotos", "jobSubmit", "jobCancel", "rememberChoice", "setKeepaKey", "setCreditBase"]);
+const RO_BLOCK = new Set(["keepaGraph", "saveBackupState", "stSave", "stClear", "saveBackupPhoto", "saveSettings", "clearBackup", "deleteBackupPhotos", "jobSubmit", "jobCancel", "rememberChoice", "setKeepaKey", "setCreditBase"]);
 const call = (fn, ...args) => (RO && RO_BLOCK.has(fn)) ? Promise.reject(new Error("見るだけモード")) : call0(fn, ...args);
 const call0 = (fn, ...args) => IN_GAS
   ? new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args))
@@ -744,6 +745,13 @@ async function unpackState(j){
   const bin = atob(o.gz), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
 }
+/* 控えを読む（2026-12-26）：新しいサーバーの控えを先に読む。まだ無いとき（前の版のとき）だけ Google ドライブの控えを読む */
+async function loadRemoteRaw(){
+  let cfOk = false;
+  try { const r = await call("stLoad"); cfOk = true; if (r && r.body){ const o = await unpackState(r.body); if (nP(o)) return o; } } catch (e) {}
+  try { return await unpackState(await call("loadBackupState")); }
+  catch (e){ if (cfOk) return null; throw e; }
+}
 let saveTimer = null, driveTimer = null, restoring = true, dirty = false, driveBusy = false, remoteOk = false;
 let savedLocal = null, savedDrive = null, driveErr = false;
 /* 保存は、読み取り・検索・価格調べの最中は間をあける（スマホ 5秒・ドライブ 20秒に1回）。終わったら、すぐ保存（2026-12-18） */
@@ -754,7 +762,7 @@ function saveSoon(){
   const busy = workBusy() || photos.some(p => p.jid && !p.srvDone); // サーバーで調べている写真があるときも「処理中」（結果が届くたびに全部を保存して重くなっていた）（2026-12-23）
   const big = photos.reduce((n, p) => n + p.books.length, 0) > 3000; // 本が多いときは、保存の間をあける（1回の保存が重いため）
   if (!saveTimer || (!busy && !big)){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, busy ? (big ? 10000 : 5000) : (big ? 3000 : 600)); }
-  { const w = busy ? 60000 : (big ? 20000 : 5000), due = Date.now() + w; // 控えは数MBあるので、処理中は1分に1回まで
+  { const w = busy ? 30000 : (big ? 15000 : 5000), due = Date.now() + w; // 控えは数MBあるので、処理中は1分に1回まで
     if (!driveTimer || due < driveDue){ clearTimeout(driveTimer); driveDue = due; driveTimer = setTimeout(saveDrive, w); } } // 処理が終わったら、長く待たずに送る（2026-12-23）
 }
 let saveNowBusy = false;
@@ -782,8 +790,10 @@ async function saveDrive(){
   if (restoring) return;
   if (driveBusy){ driveTimer = setTimeout(saveDrive, 3000); return; }
   if (!dirty) return;
+  if (!pendChecked){ await checkPending(); }
+  if (pendShown){ driveTimer = setTimeout(saveDrive, 15000); return; } // 前のスマホのデータが届くのを待っている間は、控えを上書きしない（届いた方を使うため）
   if (!remoteOk){ // 控えをまだ読めていない → 先に読めるか確かめる（読めないうちに上書きしない）
-    try { const j = await call("loadBackupState"); const r = await unpackState(j); if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } if (remoteIsNewer(r)){ openRemote(); return; } remoteOk = true; }
+    try { const r = await loadRemoteRaw(); if (r && r.photos && r.photos.length && !photos.length){ location.reload(); return; } if (remoteIsNewer(r)){ openRemote(); return; } remoteOk = true; }
     catch (e) { driveTimer = setTimeout(saveDrive, 15000); return; }
   }
   dirty = false; driveBusy = true;
@@ -791,7 +801,11 @@ async function saveDrive(){
   try {
     const x = await stateParts();
     if (partsSame_(x, lastDriveBody)){ driveBusy = false; paintSaveStat(); return; } // 前に送ったときから変わっていなければ送らない（2026-12-23）
-    await call("saveBackupState", await packParts(x)); lastDriveBody = x;
+    const body = await packParts(x);
+    let cf = null; try { cf = await call("stSave", body, {dev: DEV_ID, savedAt: x.savedAt, n: photos.length}); } catch (e) { cf = null; }
+    if (cf && cf.stored === false){ driveBusy = false; remoteOk = false; checkRemoteLater(); return; } // ほかのスマホが後で保存していた：上書きしない
+    if (!cf) await call("saveBackupState", body); // 新しいサーバーに送れないときは Google ドライブに（予備）
+    lastDriveBody = x;
     savedDrive = new Date(); driveErr = false; baseSavedAt = Math.max(baseSavedAt, x.savedAt); }
   catch (e) { driveErr = true; dirty = true; driveTimer = setTimeout(saveDrive, 15000); }
   driveBusy = false; paintSaveStat();
@@ -886,7 +900,7 @@ const restored = (async () => {
       showInfo("前回のデータを確認しています…", true);
       let remote = null;
       for (let i = 0; i < 3; i++){
-        try { const j = await call("loadBackupState"); remote = await unpackState(j); remoteOk = true; break; }
+        try { remote = await loadRemoteRaw(); remoteOk = true; break; }
         catch (e) { await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
       }
       st = nP(remote) > 0 ? remote : (nP(local) > 0 ? local : null); fromRemote = st === remote;
@@ -901,6 +915,7 @@ const restored = (async () => {
     pollJobsSoon(300);
   }
   if (!remoteOk) checkRemoteLater();
+  setTimeout(checkPending, 1500);
 })();
 /* 見ていた棚・タブ・画面の位置を覚えておき、開き直したときに戻す（2026-12-22） */
 let savedView = null;
@@ -928,7 +943,7 @@ function remoteIsNewer(remote){
 }
 async function fetchRemote(){
   for (let i = 0; i < 3; i++){
-    try { const j = await call("loadBackupState"); return { ok: true, remote: await unpackState(j) }; }
+    try { return { ok: true, remote: await loadRemoteRaw() }; }
     catch (e) { await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
   }
   return { ok: false };
@@ -940,13 +955,42 @@ async function checkRemoteLater(){
   if (remoteIsNewer(r.remote)){ openRemote(); return; } // 別のスマホで新しくなっている → そちらで開き直す（こちらの古いデータで上書きしない）
   remoteOk = true;
 }
+/* スマホを置いた（画面を消した・ほかのアプリにした）ら、すぐ控えを送る。すぐ別のスマホに持ち替えても間に合うように（2026-12-26） */
+function flushOnHide(){
+  if (RO || restoring || !remoteOk) return;
+  if (!dirty) return;
+  clearTimeout(driveTimer); driveTimer = null;
+  try { saveNow(); } catch (e) {}
+  saveDrive();
+}
+/* 前のスマホで撮った写真が、まだ控えに入っていないとき（電波が悪くて届いていない）は知らせる（2026-12-26） */
+let pendTimer = null, pendShown = false, pendChecked = false;
+async function checkPending(){
+  clearTimeout(pendTimer); pendTimer = null;
+  if (RO || IN_GAS) return;
+  let h = null; try { h = await call("stHead"); } catch (e) { pendChecked = true; pendTimer = setTimeout(checkPending, 30000); return; }
+  pendChecked = true;
+  const others = ((h && h.pend) || []).filter(x => x.dev !== DEV_ID && x.n > 0);
+  let skip = {}; try { skip = JSON.parse(sessionStorage.getItem("bbs_pendSkip") || "{}"); } catch (e) {}
+  const show = others.filter(x => skip[x.dev] !== x.t);
+  const box = $("#pendWarn");
+  if (show.length){
+    const n = show.reduce((a, x) => a + x.n, 0);
+    box.querySelector(".pw-n").textContent = n;
+    box.hidden = false; pendShown = true;
+    box.querySelector(".pw-skip").onclick = () => { show.forEach(x => { skip[x.dev] = x.t; }); try { sessionStorage.setItem("bbs_pendSkip", JSON.stringify(skip)); } catch (e) {} box.hidden = true; pendShown = false; };
+    pendTimer = setTimeout(checkPending, 15000); // 届いたら消す（届いた控えが新しければ、そちらで開き直す）
+  } else {
+    if (pendShown){ box.hidden = true; pendShown = false; remoteOk = false; checkRemoteLater(); }
+  }
+}
 /* 別のスマホに切り替えて戻ってきたとき：控えが新しくなっていたら、そちらで開き直す */
 let lastRemoteCheck = Date.now(), hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden"){ hiddenAt = Date.now(); return; }
+  if (document.visibilityState === "hidden"){ hiddenAt = Date.now(); flushOnHide(); return; }
   if (restoring || !hiddenAt || Date.now() - hiddenAt < 15000 || Date.now() - lastRemoteCheck < 15000) return;
   lastRemoteCheck = Date.now(); remoteOk = false; // 確かめ終わるまで、ドライブへは保存しない
-  checkRemoteLater();
+  checkRemoteLater(); checkPending();
 });
 /* 写真を裏で読み込む（3枚ずつ並行）。今見ている棚の写真から先に読む。タップした写真はすぐ読む（2026-12-21：別のスマホで開いたとき、見たい写真がなかなか出なかった） */
 const photoLoading = new Map();
@@ -1084,7 +1128,7 @@ $("#clearYes").onclick = async () => {
   photos.length = 0; cur = null; selected = null; seq = 0; shelfNo = 1; shelfNames = {}; saveShelfNames(); shelfModels = {}; saveShelfModels(); // 棚の名前も最初に戻す
   try { await idb("images", "readwrite", st => st.clear()); await idb("state", "readwrite", st => st.clear()); } catch (e) {}
   localSaved = new Map(); lastDriveBody = null;
-  try { await call("clearBackup"); } catch (e) {}
+  try { await (call("stClear").catch(() => {}), call("clearBackup")); } catch (e) {}
   savedLocal = savedDrive = null; driveErr = false; dirty = false;
   halted = false; $("#viewer").hidden = true; paintShelfBar(); renderAll();
 };
@@ -1249,7 +1293,7 @@ async function deleteShelf(n){
   if (!photos.length){
     try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
     localSaved = new Map(); lastDriveBody = null;
-    call("clearBackup").catch(() => {});
+    (call("stClear").catch(() => {}), call("clearBackup")).catch(() => {});
     savedLocal = savedDrive = null; dirty = false;
   } else {
     call("deleteBackupPhotos", ids).catch(() => {});
@@ -1589,7 +1633,7 @@ async function submitJob(p){
     const bl = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82)); if (own){ c.width = 0; c.height = 0; }
     if (!bl) throw new Error("写真を準備できませんでした");
     const photo = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(bl); });
-    const meta = {tiles: tiles.map(t => t.meta), pw: p.w, ph: p.h, ow, oh, model: modelOf(p), reread: S.reread !== false, rank: S.rank || 0};
+    const meta = {tiles: tiles.map(t => t.meta), pw: p.w, ph: p.h, ow, oh, model: modelOf(p), reread: S.reread !== false, rank: S.rank || 0, dev: DEV_ID};
     // 送るデータはできたので、送り終わるのを待たずに写真を小さくする（電波が遅いと大きい写真がたまって、iPhoneが真っ暗になっていた）（2026-12-26）
     p._upReady = true; shrinkPhoto(p);
     let ok = false;
@@ -1984,7 +2028,7 @@ async function deletePhoto(p){
   if (!photos.length){
     try { await idb("state", "readwrite", st => st.clear()); } catch (e) {}
     localSaved = new Map(); lastDriveBody = null;
-    call("clearBackup").catch(() => {});
+    (call("stClear").catch(() => {}), call("clearBackup")).catch(() => {});
     savedLocal = savedDrive = null; dirty = false;
   } else {
     call("deleteBackupPhotos", [p.id]).catch(() => {});
