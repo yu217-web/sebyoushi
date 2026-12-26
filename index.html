@@ -654,13 +654,20 @@ const photoKey = p => "ph:" + p.id + ":" + (p.t0 || 0);
 const thumbKey = p => "th:" + p.id + ":" + (p.t0 || 0);
 async function savePhotoImage(p){
   await dbReady;
-  if (db){
-    try {
-      const blob = p.cv.toBlob ? await new Promise(r => p.cv.toBlob(r, "image/jpeg", 0.85)) : await (await fetch(p.cv.src)).blob();
-      const buf = await blob.arrayBuffer();
-      await idb("images", "readwrite", st => st.put(buf, photoKey(p)));
-    } catch (e) {}
-  }
+  p._saving = true;
+  try {
+    // ドライブの控え（長い辺2400）は、大きい写真があるうちに作っておく。写真はこのあとすぐ小さくするため（2026-12-26）
+    if (p.cv instanceof HTMLCanvasElement && !p._bk && !p.backedUp){ try { p._bk = smallJpeg(p); } catch (e) {} }
+    if (db){
+      try {
+        const blob = p.cv.toBlob ? await new Promise(r => p.cv.toBlob(r, "image/jpeg", 0.85)) : await (await fetch(p.cv.src)).blob();
+        const buf = await blob.arrayBuffer();
+        await idb("images", "readwrite", st => st.put(buf, photoKey(p)));
+        p._savedFull = true;
+      } catch (e) {}
+    }
+  } finally { p._saving = false; }
+  shrinkPhoto(p); // 保存が終わったら、送る準備ができていれば小さくする
   uploadPhoto(p); // ドライブへは裏で送る
 }
 function smallJpeg(p){
@@ -670,9 +677,9 @@ function smallJpeg(p){
   const out = c.toDataURL("image/jpeg", 0.8).split(",")[1]; c.width = 0; c.height = 0; return out; // iPhoneは大きさを0にしないとメモリを返さない
 }
 async function uploadPhoto(p){
-  if (p.backedUp || p.uploading || !p.cv) return;
+  if (p.backedUp || p.uploading || (!p.cv && !p._bk)) return;
   p.uploading = true;
-  try { await call("saveBackupPhoto", p.id, smallJpeg(p)); p.backedUp = true; saveSoon(); }
+  try { await call("saveBackupPhoto", p.id, p._bk || smallJpeg(p)); p.backedUp = true; p._bk = null; saveSoon(); }
   catch (e) { /* 次の保存のときにもう一度送る */ }
   finally { p.uploading = false; paintSaveStat(); setTimeout(trimPhotos, 0); } // 送り終わった写真は閉じてよい
 }
@@ -1002,7 +1009,7 @@ async function loadThumbs(){
   for (const p of photos){ try { const m = await idb("images", "readonly", st => st.get(thumbKey(p))); if (m) p.books.forEach(b => { if (!b._th && m[b.id]) b._th = m[b.id]; }); } catch (e) {} }
 }
 function photoPinned(p){
-  return p === cur || p.shelf === curViewShelf() || !p.backedUp || p.uploading || p.tiling || p.srv === "up" || p.shrinking || photoLoading.has(p) || (p._lockUntil || 0) > Date.now()
+  return p === cur || p.shelf === curViewShelf() || (!p.backedUp && !p._bk) || (p.uploading && !p._bk) || p.tiling || (p.srv === "up" && !p._upReady) || p._saving || p.shrinking || photoLoading.has(p) || (p._lockUntil || 0) > Date.now()
     || (!p.jid && p.tiles && p.tiles.some(t => !t.done));
 }
 function trimPhotos(){
@@ -1090,7 +1097,7 @@ function trimForCamera(){
   photoWant.length = 0;
   for (const p of photos){
     if (!p.cv) continue;
-    if (!p.backedUp || p.uploading || p.tiling || p.srv === "up" || p.shrinking || photoLoading.has(p) || (!p.jid && p.tiles && p.tiles.some(t => !t.done))) continue;
+    if ((!p.backedUp && !p._bk) || (p.uploading && !p._bk) || p.tiling || (p.srv === "up" && !p._upReady) || p._saving || p.shrinking || photoLoading.has(p) || (!p.jid && p.tiles && p.tiles.some(t => !t.done))) continue;
     try { makeThumbs(p); } catch (e) {}
     if (p.url && String(p.url).startsWith("blob:")){ try { URL.revokeObjectURL(p.url); } catch (e) {} }
     if (p.cv instanceof HTMLCanvasElement){ p.cv.width = 0; p.cv.height = 0; }
@@ -1109,7 +1116,7 @@ const SHRINK = 0.5;
  * 読み終わった写真は、canvas ではなく、ふつうの画像（JPEG）として持つ。画像はiPhoneが必要なときに読み直せるので消えない */
 function canvasOk(c){ try { if (!c || c.width < 2) return false; const d = c.getContext("2d").getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[3] > 0; } catch (e) { return false; } }
 function shrinkPhoto(p){
-  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || p.tiling || (!p.tiles.every(t => t.done) && !(p.jid && p.srv === "wait"))) return;
+  if (!p.cv || !(p.cv instanceof HTMLCanvasElement) || p.shrinking || p.tiling || p._saving || (!p.tiles.every(t => t.done) && !(p.jid && (p.srv === "wait" || p._upReady)))) return;
   p.shrinking = true; const big = p.cv;
   let c = document.createElement("canvas"); c.width = Math.round(p.w * SHRINK); c.height = Math.round(p.h * SHRINK);
   try { c.getContext("2d").drawImage(big, 0, 0, c.width, c.height); } catch (e) {}
@@ -1160,7 +1167,7 @@ async function addPhoto(file){
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
   p.tiles = tiles; p.tiling = false; p.banded = tiles.some(t => t.band);
   if (!photos.includes(p)) return; // 区切っている間に消された
-  if (srvOn()) submitJob(p).then(ok => { if (!ok && photos.includes(p)){ p.tiles.forEach(t => { if (!t.done) readQ.push(tag(p, () => readTile(p, t))); }); pump(); renderAll(); } });
+  if (srvOn()) submitJob(p).then(ok => { if (!ok && photos.includes(p)) readLocally(p); });
   else tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
   pump(); renderAll(); warnLowCredit();
   savePhotoImage(p); // 写真の保存は読み取りと同時に進める（保存を待ってから読み始めると遅い）
@@ -1583,16 +1590,28 @@ async function submitJob(p){
     if (!bl) throw new Error("写真を準備できませんでした");
     const photo = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(bl); });
     const meta = {tiles: tiles.map(t => t.meta), pw: p.w, ph: p.h, ow, oh, model: modelOf(p), reread: S.reread !== false, rank: S.rank || 0};
+    // 送るデータはできたので、送り終わるのを待たずに写真を小さくする（電波が遅いと大きい写真がたまって、iPhoneが真っ暗になっていた）（2026-12-26）
+    p._upReady = true; shrinkPhoto(p);
     let ok = false;
     for (let i = 0; i < 3 && !ok; i++){
       try { await call("jobSubmit", p.jid, meta, photo, tiles.map(t => t.b64)); ok = true; }
       catch (e){ if (i < 2) await new Promise(r => setTimeout(r, 2000 * (i + 1))); }
     }
-    if (!ok || !photos.includes(p)){ delete p.jid; p.srv = null; renderAll(); return false; }
-    p.srv = "wait"; p.tRead0 = Date.now(); saveNow(); saveSoon(); renderAll(); pollJobsSoon(3000);
+    if (!ok || !photos.includes(p)){ delete p.jid; p.srv = null; p._upReady = false; renderAll(); return false; }
+    p._upReady = false; p.srv = "wait"; p.tRead0 = Date.now(); saveNow(); saveSoon(); renderAll(); pollJobsSoon(3000);
     shrinkPhoto(p); // 送ったので、スマホの写真は小さくしてメモリを空ける
     return true;
-  } catch (e) { delete p.jid; p.srv = null; renderAll(); return false; }
+  } catch (e) { delete p.jid; p.srv = null; p._upReady = false; renderAll(); return false; }
+}
+/* サーバーに送れなかった写真は、スマホで読む。先に小さくしていたら、保存しておいた元の大きさの写真を開き直してから読む（読み取りの精度を落とさない）（2026-12-26） */
+async function readLocally(p){
+  if (!photos.includes(p)) return;
+  if (!p.cv){ const ok = await ensurePhoto(p); if (ok) return; } // 閉じていた写真は開き直す（開くと続きの読み取りも始まる）
+  if (p.cv && !(p.cv instanceof HTMLCanvasElement) && db){
+    for (let i = 0; i < 40 && p._saving; i++) await new Promise(r => setTimeout(r, 250));
+    if (p._savedFull){ const half = p.cv, hurl = p.url; p.cv = null; const ok = await ensurePhoto(p); if (ok){ if (hurl && String(hurl).startsWith("blob:") && hurl !== p.url){ try { URL.revokeObjectURL(hurl); } catch (e) {} } return; } if (!p.cv){ p.cv = half; p.url = hurl; } }
+  }
+  p.tiles.forEach(t => { if (!t.done) readQ.push(tag(p, () => readTile(p, t))); }); pump(); renderAll();
 }
 let pollTimer = null, polling = false;
 function pollJobsSoon(ms){ clearTimeout(pollTimer); pollTimer = setTimeout(pollJobs, ms == null ? 3000 : ms); }
