@@ -159,6 +159,18 @@
   .empty{color:var(--muted);text-align:center;padding:16px}
   #reloadAsk{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
   #reloadAsk.on{display:flex}
+  #rowPick{position:fixed;inset:0;background:#111;display:none;flex-direction:column;z-index:31;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
+  #rowPick.on{display:flex}
+  .rp-head{color:#fff;font-size:14px;margin:2px 2px 8px} .rp-head b{font-size:16px}
+  .rp-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  .rp-pic{position:relative;max-width:100%;max-height:100%}
+  .rp-pic img{display:block;max-width:100%;max-height:calc(100dvh - 190px);object-fit:contain}
+  .rp-row{position:absolute;left:0;right:0;border:2px solid #7ed957;border-radius:6px;box-sizing:border-box;cursor:pointer}
+  .rp-row span{position:absolute;right:4px;top:50%;transform:translateY(-50%);font-size:13px;font-weight:700;padding:3px 8px;border-radius:8px;background:#EAF3DE;color:#27500A}
+  .rp-row.off{border-color:#e24b4a;background:repeating-linear-gradient(45deg,rgba(0,0,0,.55) 0 10px,rgba(0,0,0,.35) 10px 16px)}
+  .rp-row.off span{background:#FCEBEB;color:#791F1F}
+  .rp-btns{display:flex;gap:8px;margin-top:10px} .rp-btns>*{flex:1;padding:13px 6px;border-radius:12px;font-size:15px;font-weight:700;text-align:center;border:0}
+  #rpRedo{background:#444;color:#fff} #rpGo{background:var(--green);color:#fff;flex:1.6} #rpGoNext{background:#2b6cb0;color:#fff;flex:1.6}
   .askbox{background:var(--card);border-radius:16px;padding:20px;width:100%;max-width:340px;text-align:center}
   .askbox b{font-size:17px} .askbox p{color:var(--muted);font-size:14px;margin:8px 0 16px}
   .askbtns{display:flex;gap:10px} .askbtns>*{flex:1;padding:12px;border-radius:12px;font-size:15px;font-weight:700;text-align:center;text-decoration:none}
@@ -254,6 +266,11 @@
     <input id="scanIn" inputmode="numeric" autocomplete="off" placeholder="ISBN か ブックオフの番号（00…）を入力して改行">
     <button id="scanManClose">✕</button>
   </div>
+</div>
+<div id="rowPick" aria-modal="true" role="dialog">
+  <div class="rp-head"><b id="rpTitle">読まない段をタップ</b><br>切れている段は、はじめから「読まない」にしています</div>
+  <div class="rp-wrap"><div class="rp-pic" id="rpPic"><img id="rpImg" alt=""></div></div>
+  <div class="rp-btns"><label id="rpRedo" for="cam">撮り直す</label><button id="rpGo">この内容で読む</button><label id="rpGoNext" for="cam">読んで次を撮る</label></div>
 </div>
 <div id="reloadAsk"><div class="askbox">
   <b id="askTitle">ツールを更新しますか？</b>
@@ -1211,10 +1228,60 @@ async function addPhoto(file){
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
   p.tiles = tiles; p.tiling = false; p.banded = tiles.some(t => t.band);
   if (!photos.includes(p)) return; // 区切っている間に消された
+  if (p.banded && !RO){ // 読まない段を選んでもらう（撮ってすぐ）（2026-12-26）
+    p._allTiles = tiles; if (tiles.some(t => !t.cut)) p.tiles = tiles.filter(t => !t.cut); // 選んでいる途中で閉じても、切れている段は読まない
+    const keep = await chooseRows(p);
+    if (!photos.includes(p)) return; // 撮り直しで消された
+    if (!keep.length){ p._noRows = true; await deletePhotoQuiet(p); return; } // 全部の段を外した：この写真は読まない
+    p.tiles = keep; p._allTiles = null; p.rowsOff = new Set(tiles.map(t => t.row)).size - new Set(keep.map(t => t.row)).size;
+    renderAll(); saveSoon();
+  }
   if (srvOn()) submitJob(p).then(ok => { if (!ok && photos.includes(p)) readLocally(p); });
   else tiles.forEach(t => readQ.push(tag(p, () => readTile(p, t))));
   pump(); renderAll(); warnLowCredit();
   savePhotoImage(p); // 写真の保存は読み取りと同時に進める（保存を待ってから読み始めると遅い）
+}
+/* 段を選ぶ画面（2026-12-26）：撮ってすぐ、写真の上に段を出す。タップで「読む／読まない」を切り替え。押すまで読み始めない。
+ * 何枚か続けて来たとき（アルバムから選んだときなど）は1枚ずつ順に出す */
+let rowPickChain = Promise.resolve(), rowPickCur = null;
+function chooseRows(p){
+  const run = () => new Promise(resolve => {
+    if (!photos.includes(p)) return resolve([]);
+    const all = p._allTiles || p.tiles;
+    const rows = [...new Set(all.map(t => t.row))].sort((a, b) => a - b).map(ri => { const ts = all.filter(t => t.row === ri); return {ri, y: ts[0].y, h: ts[0].h, ry: ts[0].ry, rh: ts[0].rh, off: ts.some(t => t.cut)}; });
+    if (rows.length < 2 && !rows.some(r => r.off)) return resolve(all); // 1段だけの写真は聞かない
+    const box = $("#rowPick"), pic = $("#rpPic"), img = $("#rpImg");
+    pic.querySelectorAll(".rp-row").forEach(e => e.remove());
+    img.src = p.url || "";
+    $("#rpTitle").textContent = photoLabel(p) + "　読まない段をタップ";
+    const els = rows.map(r => {
+      const d = document.createElement("div"); d.className = "rp-row"; d.setAttribute("role", "button"); d.tabIndex = 0;
+      const top = r.ry != null ? r.ry / 10 : Math.max(0, r.y) / p.h * 100, hh = r.rh != null ? r.rh / 10 : Math.min(p.h - Math.max(0, r.y), r.h) / p.h * 100; // 段の線は、読むときの余白を含めない位置に引く（重ならないように）
+      d.style.top = top + "%"; d.style.height = hh + "%";
+      const lab = document.createElement("span"); d.appendChild(lab);
+      const paint = () => { d.classList.toggle("off", r.off); lab.textContent = r.off ? "読まない" : "読む"; d.setAttribute("aria-pressed", String(!r.off)); count(); };
+      const flip = () => { r.off = !r.off; paint(); };
+      d.onclick = flip; d.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); flip(); } };
+      d._paint = paint; pic.appendChild(d); return d;
+    });
+    const count = () => { const n = rows.filter(r => !r.off).length; $("#rpGo").textContent = n ? "この内容で読む（" + rows.length + "段中" + n + "段）" : "この写真は読まない"; $("#rpGoNext").textContent = n ? "読んで次を撮る" : "読まずに次を撮る"; };
+    els.forEach(e => e._paint());
+    const done = keep => { box.classList.remove("on"); rowPickCur = null; resolve(keep); };
+    const keepTiles = () => { const on = new Set(rows.filter(r => !r.off).map(r => r.ri)); return all.filter(t => on.has(t.row)); };
+    rowPickCur = { p, finish: () => done(keepTiles()) };
+    $("#rpGo").onclick = () => done(keepTiles());
+    $("#rpGoNext").onclick = () => done(keepTiles()); // ラベルなので、このあとカメラが開く
+    $("#rpRedo").onclick = () => { done([]); }; // 写真を消してから、カメラが開く
+    box.classList.add("on");
+  });
+  const pr = rowPickChain.then(run, run);
+  rowPickChain = pr.catch(() => {});
+  return pr;
+}
+/* 確認なしで写真を消す（撮り直し・全部の段を外したとき） */
+async function deletePhotoQuiet(p){
+  const c = window.confirm; window.confirm = () => true;
+  try { await deletePhoto(p); } finally { window.confirm = c; }
 }
 /* 従来の区切り：上下を大きく重ねる（本の高さが重なりより長いと、区切りで切れて読めない本が出る） */
 function gridTiles(w, h){
@@ -1246,16 +1313,21 @@ async function shelfTiles(cv, w, h){
   if (!merged.length) return gridTiles(w, h);
   // 段と段のすき間が大きいとき（段を見落とした可能性）はそこも区画にする。写真の上下の余りも同じ
   const full = []; let prev = 0;
-  for (const r of merged){ if (r[0] - prev > 120) full.push([prev, r[0]]); full.push(r); prev = r[1]; }
-  if (1000 - prev > 120) full.push([prev, 1000]);
+  for (const r of merged){ if (r[0] - prev > 120) full.push(Object.assign([prev, r[0]], {gap: true})); full.push(r); prev = r[1]; }
+  if (1000 - prev > 120) full.push(Object.assign([prev, 1000], {gap: true}));
+  /* 写真の上や下で切れている段（2026-12-26）：上端・下端にかかっていて、ほかの段よりかなり低い段。AIが段と見なかった上下の余りも同じ */
+  const hs = merged.map(r => r[1] - r[0]).sort((a, c) => a - c), med = hs[Math.floor(hs.length / 2)] || 0;
+  full.forEach(r => { const edge = r[0] <= 15 || r[1] >= 985;
+    r.cut = full.length > 1 && edge && (r.gap ? (r[0] === 0 || r[1] === 1000) : (merged.length >= 2 && (r[1] - r[0]) < med * 0.7)); });
+  if (full.length && full.every(r => r.cut)) full.forEach(r => { r.cut = false; }); // 全部が切れている判定なら、どれも外さない
   const tiles = [];
-  for (const r of full){
+  for (const [ri, r] of full.entries()){
     const y0 = Math.max(0, Math.round((r[0] - 35) / 1000 * h)), y1 = Math.min(h, Math.round((r[1] + 35) / 1000 * h)), bh = y1 - y0;
     const sc = Math.min(1, 1568 / bh); // 段が高すぎるときはAIに送るときに少し縮む
     let cols = 2; while (((w / cols) * 1.14 * sc) * (bh * sc) > 1150000 && cols < 10) cols++;
     for (let c = 0; c < cols; c++){
       const tw = w / cols, ov = 0.07, x0 = Math.max(0, c * tw - tw * ov), x1 = Math.min(w, (c + 1) * tw + tw * ov);
-      tiles.push({x: Math.round(x0), y: y0, w: Math.round(x1 - x0), h: bh, band: true});
+      tiles.push({x: Math.round(x0), y: y0, w: Math.round(x1 - x0), h: bh, band: true, row: ri, cut: !!r.cut, ry: r[0], rh: r[1] - r[0]});
     }
   }
   return tiles;
