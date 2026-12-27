@@ -2307,6 +2307,8 @@ function makeCard(b){
 }
 function updateCard(b){
   const el = b.el, hit = hitB(b);
+  if (hit && b.asin) b._graphAsin = b.asin; // 一度ヒットで出したグラフは、仕入れ値などを変えて利益が設定より下がっても出したままにする（同じ本のあいだ）（2026-12-28）
+  const showG = hit || (!!b.asin && b._graphAsin === b.asin);
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // 入力中は書き換えない
   el.classList.toggle("hit", hit); el.classList.toggle("nosell", !!(hit && b.status !== "notfound" && mainHit(b) && S.noSellerHit && (noSeller(b) || onlyAcc(b) || noData(b)))); el.classList.toggle("sel", b === selected);
   if (b.image && !el._img){ const im = document.createElement("img"); im.src = b.image; im.onclick = () => openLocator(b); el._thumbs.prepend(im); el._img = im; }
@@ -2361,7 +2363,7 @@ function updateCard(b){
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50, 55].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
-    (hit ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '"><img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : "") +
+    (showG ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '"><img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
     '<button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
