@@ -453,8 +453,8 @@ const API = (() => {
 /* 本を調べる・読み取るなどは Cloudflare の新しいサーバーへ（速い）。写真の保存・設定などは今までどおり Google へ。
  * 新しいサーバーにつながらないときは、自動で Google に切り替える（2026-12-21） */
 const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
-const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear"]);
-const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear"]); // Google には無い（新しいサーバーだけ）
+const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear","jobPhoto"]);
+const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear","jobPhoto"]); // Google には無い（新しいサーバーだけ）
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 /* 見るだけモード（URLに ?ro）：サーバーへの保存・送信をしない。パソコンで調べるときに、スマホのデータを上書きしないため（2026-12-23） */
 const RO = /[?&]ro(&|$)/.test(location.search);
@@ -1015,8 +1015,11 @@ async function loadOnePhoto(p, quiet){
   let blob = null, fromDrive = false;
   if (db){ try { const buf = await idb("images", "readonly", s => s.get(photoKey(p))); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} }
   if (!blob && db && !p.backedUp){ try { const buf = await idb("images", "readonly", s => s.get(p.id)); if (buf) blob = new Blob([buf], {type: "image/jpeg"}); } catch (e) {} } // 前の版で保存した、このスマホで撮ってまだ控えを送っていない写真だけ、番号の名前でも使う
-  for (let k = 0; !blob && p.backedUp && k < 3; k++){ // ドライブの控えから取る（失敗したら2回までやり直す）
-    try { const b64 = await call("loadBackupPhoto", p.id); if (b64){ blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); fromDrive = true; } } catch (e) { await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
+  for (let k = 0; !blob && k < (p.backedUp ? 3 : 1); k++){ // ドライブの控えから取る（失敗したら2回までやり直す）。控え済みの印がまだ付いていなくても1回は見る（別のスマホで撮って、印が届く前の控えのとき）（2026-12-27）
+    try { const b64 = await call("loadBackupPhoto", p.id); if (b64){ blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); fromDrive = true; } } catch (e) { if (p.backedUp) await new Promise(r => setTimeout(r, 1500 * (k + 1))); }
+  }
+  if (!blob && p.jid && srvOn()){ // ドライブに無ければ、読むためにサーバーへ送った写真を使う（2026-12-27）
+    try { const b64 = await call("jobPhoto", p.jid); if (b64){ blob = await (await fetch("data:image/jpeg;base64," + b64)).blob(); fromDrive = true; } } catch (e) {}
   }
   if (!blob) return false;
   if (db && fromDrive){ try { const buf = await blob.arrayBuffer(); idb("images", "readwrite", st => st.put(buf, photoKey(p))).catch(() => {}); } catch (e) {} } // ドライブから取った写真は、次からこのスマホの中から読む
@@ -1028,6 +1031,13 @@ async function loadOnePhoto(p, quiet){
   if (!p.backedUp) uploadPhoto(p);
   if (!quiet) renderAll(); pump();
   return true;
+}
+/* 写真を開けなかったときは、少し待ってからもう一度（控えがまだ届いていないだけのことがある）。30秒おきに5回まで（2026-12-27） */
+function markLoadFail(p){
+  if (!p || p.cv) return;
+  p._loadFail = true; p._loadTries = (p._loadTries || 0) + 1;
+  if (p._loadTries > 5) return;
+  setTimeout(() => { if (!photos.includes(p) || p.cv) return; p._loadFail = false; ensurePhoto(p).then(ok => { if (ok) renderAll(); else markLoadFail(p); }); }, 30000);
 }
 function ensurePhoto(p){
   if (!p || p.cv) return Promise.resolve(!!p);
@@ -1090,13 +1100,13 @@ function wantPhoto(p){ // カードの背表紙の画像が無いとき、その
 }
 async function pumpWant(){
   photoWantBusy = true;
-  while (photoWant.length){ const p = photoWant.shift(); if (p.cv || !photos.includes(p)) continue; let ok = false; if (photoLoading.has(p)) ok = await photoLoading.get(p); else { const pr = loadOnePhoto(p, true).catch(() => false).finally(() => photoLoading.delete(p)); photoLoading.set(p, pr); ok = await pr; } if (!ok) p._loadFail = true; await new Promise(r => setTimeout(r, 80)); }
+  while (photoWant.length){ const p = photoWant.shift(); if (p.cv || !photos.includes(p)) continue; let ok = false; if (photoLoading.has(p)) ok = await photoLoading.get(p); else { const pr = loadOnePhoto(p, true).catch(() => false).finally(() => photoLoading.delete(p)); photoLoading.set(p, pr); ok = await pr; } if (!ok) markLoadFail(p); await new Promise(r => setTimeout(r, 80)); }
   photoWantBusy = false;
 }
 async function loadRestoredPhotos(){
   await loadThumbs(); renderAll();
   const need = photos.filter(p => photoPinned(p) && !p.cv); // 今見ている棚と、途中の写真だけ先に開く
-  const worker = async () => { for (let p; (p = need.shift()); ){ const ok = await ensurePhoto(p); if (!ok) p._loadFail = true; } };
+  const worker = async () => { for (let p; (p = need.shift()); ){ const ok = await ensurePhoto(p); if (!ok) markLoadFail(p); } };
   await Promise.all([worker(), worker()]);
 }
 function showInfo(t, stay){ const b = $("#banner"); b.textContent = t; b.style.display = "block"; b.style.background = "#e3f1eb"; b.style.color = "#1f6b52"; if (!stay) setTimeout(() => { if (b.textContent === t) hideBanner(); }, 10000); }
