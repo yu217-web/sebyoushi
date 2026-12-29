@@ -1221,9 +1221,16 @@ async function previewUrl(cv, file){
   } catch (e) {}
   return URL.createObjectURL(file);
 }
-async function addPhoto(file){
+/* 写真は選んだ順（撮った順）に1枚ずつ開いて並べる。何枚か一緒に選んだとき、開き終わった順に並んでバラバラになっていた（2026-12-29）。
+ * 並べ終わったら次の写真へ。段を探すのや読み取りは、並べたあと裏で進める */
+let addTurn = Promise.resolve();
+function addPhoto(file){
+  const myShelf = shelfNo; let done; const prev = addTurn; addTurn = new Promise(r => { done = r; });
+  let released = false; const release = () => { if (!released){ released = true; done(); } };
+  return prev.catch(() => {}).then(() => addPhoto0(file, myShelf, release)).finally(release);
+}
+async function addPhoto0(file, myShelf, release){
   await restored;
-  const myShelf = shelfNo;
   halted = false; hideBanner();
   // 写真の読み込み（デコード）は画面を止めないやり方で行う。止まっている間はボタンが押せないため（2026-12-20）
   const yieldUI = () => new Promise(r => setTimeout(r, 0));
@@ -1242,6 +1249,7 @@ async function addPhoto(file){
   // 写真はすぐ画面に出す。段の区切り（AIに聞く・数秒）はそのあとで（2026-12-20）
   const p = {id: photos.reduce((m,x) => Math.max(m, x.id), 0) + 1, shelf: myShelf, no: photos.filter(x => x.shelf === myShelf).length + 1, url: img.src, w, h, cv, books: [], tiles: [], tiling: true, held: !RO && !window.__noHold, read: 0, looked: 0, pendingLook: 0, t0: Date.now(), t1: null, edgeRedo: true, banded: false, model: shelfModel(myShelf)}; // 新しい写真は最初から端の本も読むので、読み直しボタンは出さない
   photos.push(p); cur = p; if (viewShelf !== myShelf) { viewShelf = null; list_reset(); } paintShelfBar(); renderAll();
+  release(); // 並べ終わった：次の写真を開いてよい
   await yieldUI();
   const tiles = await shelfTiles(cv, w, h); // 段ごとに区切る（だめなら従来の重ねた区切り）
   p.tiles = tiles; p.tiling = false; p.banded = tiles.some(t => t.band);
