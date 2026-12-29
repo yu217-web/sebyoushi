@@ -2211,6 +2211,8 @@ function fillShelfList(shoot, cur){
 function hitsOfShelf(n){ if (n === RR) return photos.reduce((s, p) => s + p.books.filter(rrHit).length, 0); return photos.filter(p => p.shelf === n).reduce((s, p) => s + p.books.filter(b => hitB(b)).length, 0); }
 /* 全部の棚のヒット数を1回でまとめて数える（一覧を速く開くため） */
 function hitsByShelf(){ const m = {}; for (const p of photos){ let c = 0, r = 0; for (const b of p.books){ if (hitB(b)) c++; if (rrHit(b)) r++; } m[p.shelf] = (m[p.shelf] || 0) + c; m[RR] = (m[RR] || 0) + r; } return m; }
+/* 紫のヒット（出品者なし・コレクターだけ・「可」だけ・データなし）（2026-12-29：並び順でも使うので関数に） */
+function purpleHit(b, hit){ if (hit === undefined) hit = hitB(b); return !!(hit && b.status !== "notfound" && mainHit(b) && S.noSellerHit && (noSeller(b) || onlyAcc(b) || noData(b))); }
 function visible(){
   if (filter === "shelf"){ const v = curViewShelf(); if (v === RR) return photos.flatMap(p => (positions(p), p.books)).filter(b => rrHit(b) || (b.pinned && b.reread)); return photos.filter(p => p.shelf === v).flatMap(p => (positions(p), p.books)).filter(b => (hitB(b)) || b.pinned); }
   if (filter === "hitall") return photos.flatMap(p => (positions(p), p.books)).filter(b => (hitB(b)) || b.pinned);
@@ -2228,7 +2230,8 @@ function paintList(){
   const frozen = list._key === key && Date.now() - anchorAt < 20000 && list._order;
   const prevIdx = frozen ? new Map(list._order.map((id, i) => [id, i])) : null;
   const pi = b => prevIdx && prevIdx.has(b.id) ? prevIdx.get(b.id) : 1e9;
-  const books = visible().slice().sort((a,b) => (a.photo.shelf-b.photo.shelf) || (pi(a)-pi(b)) || (prof(b)-prof(a)) || (a.photo.no-b.photo.no));
+  const vis = visible(), purM = new Map(vis.map(b => [b, purpleHit(b) ? 0 : 1])), pur = b => purM.get(b); // 紫のヒットを、利益の出る本より先に（2026-12-29）。並べる前に1回だけ調べる（本が多いときに遅くしない）
+  const books = vis.slice().sort((a,b) => (a.photo.shelf-b.photo.shelf) || (pi(a)-pi(b)) || (pur(a)-pur(b)) || (prof(b)-prof(a)) || (a.photo.no-b.photo.no));
   list._key = key; list._order = books.map(b => b.id);
   const busy = filter === "shelf" ? photos.some(p => p.shelf === curViewShelf() && !p.t1) : photos.some(p => !p.t1);
   if (!books.length){ list.innerHTML = '<div class="empty">' + (busy ? "読み取り・検索中…" : filter === "shelf" ? (photos.some(p => p.shelf === curViewShelf()) ? esc(shelfName(curViewShelf())) + "にはヒットがありません。" : esc(shelfName(curViewShelf())) + "はまだ写真がありません。📷 撮影してください。") : "該当する本はありません。") + "</div>"; list._heads = {}; return; }
@@ -2316,7 +2319,7 @@ function updateCard(b){
   if (hit && b.asin) b._graphAsin = b.asin; // 一度ヒットで出したグラフは、仕入れ値などを変えて利益が設定より下がっても出したままにする（同じ本のあいだ）（2026-12-28）
   const showG = hit || (!!b.asin && b._graphAsin === b.asin);
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // 入力中は書き換えない
-  el.classList.toggle("hit", hit); el.classList.toggle("nosell", !!(hit && b.status !== "notfound" && mainHit(b) && S.noSellerHit && (noSeller(b) || onlyAcc(b) || noData(b)))); el.classList.toggle("sel", b === selected);
+  el.classList.toggle("hit", hit); el.classList.toggle("nosell", purpleHit(b, hit)); el.classList.toggle("sel", b === selected);
   if (b.image && !el._img){ const im = document.createElement("img"); im.src = b.image; im.onclick = () => openLocator(b); el._thumbs.prepend(im); el._img = im; }
   const where = (b.row && b.row < 99 ? photoLabel(b.photo) + "・上から" + b.row + "段目・左から" + b.idx + "冊目" : photoLabel(b.photo)) + dupNote(b);
   // 「要確認」は本当に怪しいものだけ：AmazonのタイトルとAIが読んだタイトルが合わない／候補が複数で選んでいない
