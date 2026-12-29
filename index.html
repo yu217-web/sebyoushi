@@ -2543,22 +2543,25 @@ async function scanCanvas(cv){
 /* ---------- 写すだけで読む（カメラの映像からバーコードを探し続ける。撮影ボタンは不要） ---------- */
 let liveStream = null, liveTimer = null, liveBusy = false;
 function startLive(){
-  let broken = false; try { broken = localStorage.getItem("bbs_live_ng") === "1"; } catch (e) {}
-  if (broken || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("#scanCam").click(); return; } // この端末では使えない → 写真で
+  // 前は1回でも失敗すると「この端末ではずっと写真」にしていた（2026-12-29 やめた：毎回まず写すだけで読む）
+  try { localStorage.removeItem("bbs_live_ng"); } catch (e) {}
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("#scanCam").click(); return; } // この端末では使えない → 写真で
   $("#live").classList.add("on"); $("#liveMsg").textContent = "カメラを準備しています…";
   const v0 = $("#liveV"); v0.muted = true; v0.setAttribute("playsinline", ""); v0.setAttribute("muted", "");
-  // 10秒たっても映像が来なければ、この画面ではカメラが使えないとみなす（真っ暗のまま待たせない）
   clearTimeout(liveWatch);
-  liveWatch = setTimeout(() => { if ($("#live").classList.contains("on") && !($("#liveV").videoWidth > 0)) liveFail("映像が来ませんでした"); }, 10000); // 外側のカメラを探して開き直す分、少し長く待つ
+  const myTry = ++liveTry;
   openBackCam()
     .then(st => {
+      if (myTry !== liveTry || !$("#live").classList.contains("on")){ try { st.getTracks().forEach(t => t.stop()); } catch (e) {} return; } // 待っている間に閉じられた
       liveStream = st; const v = $("#liveV"); v.srcObject = st; v.play().catch(() => {});
+      // カメラが開いてから8秒たっても映像が来なければ、今回は写真で（「許可」を押すまでの時間は数えない）
+      liveWatch = setTimeout(() => { if ($("#live").classList.contains("on") && !($("#liveV").videoWidth > 0)) liveFail("映像が来ませんでした"); }, 8000);
       $("#liveMsg").textContent = "バーコードを白い枠の中に、赤い線に合わせて写してください";
       liveTimer = setInterval(liveTick, 180);
     })
-    .catch(err => liveFail(err && err.name));
+    .catch(err => { if (myTry === liveTry) liveFail(err && err.name); });
 }
-let liveWatch = null;
+let liveWatch = null, liveTry = 0;
 /* 外側（背面）のカメラを開く（2026-12-24）：Androidでは「できれば外側」と頼んでも内側のカメラが開くことがあった。
  * ①前に使えた外側のカメラ → ②「外側だけ」と頼む → ③できれば外側 の順に開き、それでも内側なら、カメラの名前（back・背面など）で外側を探して開き直す。
  * 外側が開けたら覚えておき、次からはそのカメラを開く */
@@ -2585,13 +2588,12 @@ async function openBackCam(){
 }
 function liveFail(why){
   clearTimeout(liveWatch);
-  try { localStorage.setItem("bbs_live_ng", "1"); } catch (e) {}
   clearInterval(liveTimer); liveTimer = null;
   if (liveStream){ liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
-  $("#liveMsg").innerHTML = "この画面ではカメラを直接使えませんでした（" + (why || "不明") + "）。<br>下の「📷 写真で撮る」で照合してください。<br>（次からは最初から写真になります）";
+  $("#liveMsg").innerHTML = "この画面ではカメラを直接使えませんでした（" + (why || "不明") + "）。<br>下の「📷 写真で撮る」で照合してください。<br>（次に照合するときは、また写すだけで読めるか試します）";
 }
 function stopLive(){
-  clearTimeout(liveWatch); clearInterval(liveTimer); liveTimer = null; liveBusy = false;
+  liveTry++; clearTimeout(liveWatch); clearInterval(liveTimer); liveTimer = null; liveBusy = false;
   if (liveStream){ liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
   $("#liveV").srcObject = null; $("#live").classList.remove("on");
 
