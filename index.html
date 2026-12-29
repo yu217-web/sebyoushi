@@ -2155,7 +2155,8 @@ function gotoShelf(n){
   viewShelf = n; photos.forEach(p => p.books.forEach(b => delete b.pinned)); list_reset(); setTimeout(trimPhotos, 500);
   const ps = shelfPhotos(n); if (!cur || !ps.includes(cur)){ cur = ps.length ? ps[0] : null; selected = null; }
   renderAllInner();
-  const pg = $("#pager"); window.scrollTo(0, pg.getBoundingClientRect().top + window.scrollY - 4);
+  // 棚を切り替えたら、その棚の検索結果のいちばん上から（2026-12-29）。棚のタブは画面の上に貼り付いているので、タブではなく一覧の頭の位置を目安にする（タブを目安にすると、下のままになっていた）
+  const pg = $("#pager"), ls = $("#list"); window.scrollTo(0, Math.max(0, ls.getBoundingClientRect().top + window.scrollY - (pg.hidden ? 0 : pg.offsetHeight) - 4));
 }
 function shelfPhotos(n){ return n === RR ? photos.filter(p => p.books.some(rrHit)) : photos.filter(p => p.shelf === n); }
 function list_reset(){ const l = $("#list"); l._order = null; l._key = null; }
@@ -2176,7 +2177,7 @@ function paintPager(){
     const busy = photos.some(p => p.shelf === n && !p.t1);
     b.innerHTML = esc(shelfName(n)) + "<small>" + (busy ? '<span class="spinner"></span>' : "") + "ヒット" + hitsOfShelf(n) + "</small>";
     b.onclick = () => n === v ? renameShelf(n) : gotoShelf(n); box.append(b); // 選んでいる棚をもう一度押すと、名前を変えられる
-    if (n === v) setTimeout(() => b.scrollIntoView({inline: "center", block: "nearest"}), 0);
+    if (n === v) setTimeout(() => { const bx = b.parentElement; if (bx) bx.scrollLeft = Math.max(0, b.offsetLeft - (bx.clientWidth - b.offsetWidth) / 2); }, 0); // 選んでいる棚のタブを真ん中に（横だけ動かす。画面ごと縦に動かさない）（2026-12-29）
   }
   $("#pgPrev").disabled = i <= 0; $("#pgNext").disabled = i >= ss.length - 1;
   $("#pgPrev").onclick = () => gotoShelf(ss[i - 1]); $("#pgNext").onclick = () => gotoShelf(ss[i + 1]);
