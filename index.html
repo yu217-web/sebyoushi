@@ -606,13 +606,15 @@ function syncCosts(){
  *  （文庫・新書の500円はやめた） 手芸・クラフト（編み物・刺繍・工芸・洋裁・和裁・パッチワーク・手芸）→ 600円 ／ 占い → 600円 ／ それ以外 → 設定の仕入れ値（800円） */
 let genreTimer = null, genreBusy = false;
 function fillGenresSoon(){ clearTimeout(genreTimer); genreTimer = setTimeout(async () => { if (genreBusy) return fillGenresSoon(); genreBusy = true; try { await fillGenres(); } finally { genreBusy = false; } }, 4000); }
+const noGenre = new Set();
 async function fillGenres(){
-  const need = photos.flatMap(p => p.books).filter(b => b.asin && b.genre === undefined);
+  const need = photos.flatMap(p => p.books).filter(b => b.asin && b.genre === undefined && !noGenre.has(b.asin));
   const asins = [...new Set(need.map(b => b.asin))];
   for (let i = 0; i < asins.length; i += 20){
     let r = null; try { r = await call("genresByAsins", asins.slice(i, i + 20)); } catch (e) { r = null; }
     if (!r) continue;
-    need.forEach(b => { if (r[b.asin]) b.genre = r[b.asin]; });
+    const part = new Set(asins.slice(i, i + 20));
+    need.forEach(b => { if (r[b.asin]) b.genre = r[b.asin]; }); part.forEach(a => { if (!r[a]) noGenre.add(a); }); // ジャンルが無かった本は、開いている間はもう聞かない（開き直したら1回だけ聞き直す）（2026-12-29）
   }
   if (settingsLoaded) syncCosts(); saveSoon(); renderAll();
 }
@@ -779,7 +781,7 @@ function saveSoon(){
   const busy = workBusy() || photos.some(p => p.jid && !p.srvDone); // サーバーで調べている写真があるときも「処理中」（結果が届くたびに全部を保存して重くなっていた）（2026-12-23）
   const big = photos.reduce((n, p) => n + p.books.length, 0) > 3000; // 本が多いときは、保存の間をあける（1回の保存が重いため）
   if (!saveTimer || (!busy && !big)){ clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, busy ? (big ? 10000 : 5000) : (big ? 3000 : 600)); }
-  { const w = busy ? 30000 : (big ? 15000 : 5000), due = Date.now() + w; // 控えは数MBあるので、処理中は1分に1回まで
+  { const w = busy ? 60000 : (big ? 15000 : 5000), due = Date.now() + w; // 控えは数MBあるので、処理中は1分に1回まで
     if (!driveTimer || due < driveDue){ clearTimeout(driveTimer); driveDue = due; driveTimer = setTimeout(saveDrive, w); } } // 処理が終わったら、長く待たずに送る（2026-12-23）
 }
 let saveNowBusy = false;
@@ -1746,7 +1748,9 @@ async function pollJobs(){
   const ps = photos.filter(p => p.jid && !p.srvDone && p.srv !== "up");
   if (!ps.length) return;
   polling = true; let res = null;
-  try { res = await call("jobGet", ps.map(p => p.jid)); } catch (e) { res = null; }
+  // 持っている本の目印を一緒に送り、変わった本だけ受け取る（毎回全部の本を受け取ると、1回で数MBになり電池と通信を使う）（2026-12-29）
+  const known = {}; for (const p of ps){ const k = p.books.filter(b => b.sid != null && b._h).map(b => b.sid + ":" + b._h).join(","); if (k) known[p.jid] = k; }
+  try { res = await call("jobGet", ps.map(p => p.jid), known); } catch (e) { res = null; }
   polling = false;
   if (res){ for (const p of ps){ const r = res[p.jid]; if (r && photos.includes(p)) adoptJob(p, r); } renderSoon(); saveSoon(); }
   if (photos.some(p => p.jid && !p.srvDone)) pollJobsSoon(document.visibilityState === "visible" ? 3000 : 20000);
@@ -1757,7 +1761,8 @@ function adoptJob(p, r){
   if (r.state === "missing"){ srvFallback(p); return; }
   const bySid = new Map(p.books.filter(b => b.sid).map(b => [b.sid, b])), seen = new Set();
   for (const sb of (r.books || [])){
-    seen.add(sb.sid); let b = bySid.get(sb.sid);
+    seen.add(sb.sid); if (sb.same) continue; // 前に受け取ったときから変わっていない本
+    let b = bySid.get(sb.sid);
     if (!b){ b = {id: "b" + (++seq), photo: p, cost: S.cost}; p.books.push(b); }
     else if (b.chosen || b.updating || b._manual || b.verified) continue;
     for (const k of (b._sk || [])) if (!(k in sb)) delete b[k]; // サーバーで消えた項目（候補など）を消す
