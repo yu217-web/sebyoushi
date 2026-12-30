@@ -163,6 +163,13 @@
   .graph{display:block;width:118.75%;max-width:none;height:100%;object-fit:fill;background:#fff}
   .card.flash{animation:flash 1.6s ease-out} @keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--sel)}100%{box-shadow:none}}
   .btns{display:flex;gap:6px;margin-top:8px}
+  .android .card{padding:8px} .android .row1{gap:8px} .android .ttl{font-size:14px;margin:2px 0}
+  .android .scanline{margin-top:6px} .android .scancard{padding:8px;font-size:14px}
+  .android .grid.g3{margin-top:4px} .android .conds{font-size:11px;margin-top:3px}
+  .android .cost{gap:4px;font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden} .android .cost input{width:70px;font-size:16px;padding:3px 6px} .android .cost span{overflow:hidden;text-overflow:ellipsis}
+  .android .costoff{flex-wrap:nowrap;gap:3px;margin:2px 0 4px;overflow:hidden;white-space:nowrap;font-size:11px} .android .costoff button{padding:3px 0;font-size:12px;flex:1 1 0;min-width:0}
+  .android .gtabs{margin-top:6px} .android .gtabs button{padding:4px 0;font-size:12px}
+  .android .gwrap{margin-top:6px;width:calc(100% + 60px);margin-left:-60px} .android .btns{margin-top:6px} .android .btns a,.android .btns button{padding:7px 4px}
   .btns a,.btns button{flex:1;text-align:center;text-decoration:none;padding:10px 4px;border-radius:10px;font-weight:700;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
   .btns .keepa{background:var(--keepa);color:#fff;border-color:var(--keepa)} .btns .on{background:var(--mark);color:#fff;border-color:var(--mark)}
   .q{width:100%;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;margin-top:4px}
@@ -344,6 +351,8 @@
 </div></div>
 
 <script>
+/* Android だけ、カードを少しつめて、1枚が画面に収まりやすくする（2026-12-31）。iPhone はそのまま */
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add("android");
 const $ = s => document.querySelector(s);
 const yen = v => v == null ? "—" : "¥" + Math.round(v).toLocaleString("ja-JP");
 const keepaPage = asin => "https://keepa.com/#!product/5-" + asin;
