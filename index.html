@@ -111,6 +111,11 @@
   .sclear{font-size:12px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--muted)}
   .cost input{width:90px;font-size:17px;font-weight:700;padding:4px 8px;border:1px solid var(--line);border-radius:8px}
   .conds{font-size:12px;color:var(--muted);margin-top:4px}
+  .offbtn{margin-left:6px;font-size:12px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--green);vertical-align:middle}
+  .offlist{margin-top:6px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;overflow:hidden}
+  .offlist .orow{display:flex;gap:6px;align-items:center;padding:5px 8px;border-top:1px solid var(--line)} .offlist .orow:first-child{border-top:0}
+  .offlist .op{font-weight:700;font-size:14px;min-width:64px} .offlist .oc{min-width:62px} .offlist .of{color:var(--muted);flex:1} .offlist a{color:var(--green);font-size:11px}
+  .offlist .onote{padding:6px 8px;color:var(--muted)} .offlist .ocart{font-size:10px;color:#fff;background:#f08804;border-radius:4px;padding:0 4px}
   .gtabs{display:flex;gap:6px;margin-top:8px} .gtabs button{flex:1;padding:6px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px} .gtabs button.on{background:var(--keepa);color:#fff;border-color:var(--keepa)}
   .graph{cursor:zoom-in}
   .shelfbar .slbtn{display:block;margin:5px auto 0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:4px 10px;font-size:12px;font-weight:400;white-space:nowrap;min-height:0;width:auto}
@@ -460,8 +465,8 @@ const API = (() => {
 /* 本を調べる・読み取るなどは Cloudflare の新しいサーバーへ（速い）。写真の保存・設定などは今までどおり Google へ。
  * 新しいサーバーにつながらないときは、自動で Google に切り替える（2026-12-21） */
 const CF_URL = "https://sebyoushi-api.neetraum712.workers.dev/";
-const CF_FUNCS = new Set(["readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear","jobPhoto"]);
-const CF_ONLY = new Set(["jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear","jobPhoto"]); // Google には無い（新しいサーバーだけ）
+const CF_FUNCS = new Set(["offersDetail","readTile","detectShelves","rereadSpine","lookupBooks","rememberChoice","genresByAsins","lookupAsins","priceAsins","lookupCode","readBarcodeImage","keepaGraph","keepaKeyStatus","getSpend","setCreditBase","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear","jobPhoto"]);
+const CF_ONLY = new Set(["offersDetail","jobSubmit","jobGet","jobKick","jobCancel","ndlSetup","ndlPut","ndlStat","ndlFind","stSave","stLoad","stHead","stClear","jobPhoto"]); // Google には無い（新しいサーバーだけ）
 const cfOn = () => { try { return localStorage.getItem("bbs_cf") !== "off"; } catch (e) { return true; } };
 /* 見るだけモード（URLに ?ro）：サーバーへの保存・送信をしない。パソコンで調べるときに、スマホのデータを上書きしないため（2026-12-23） */
 const RO = /[?&]ro(&|$)/.test(location.search);
@@ -716,7 +721,7 @@ async function uploadPhoto(p){
 /* このスマホの目印（どのスマホが保存したデータかを見分ける）（2026-12-22） */
 const DEV_ID = (() => { try { let d = localStorage.getItem("bbs_dev"); if (!d){ d = Math.random().toString(36).slice(2, 10); localStorage.setItem("bbs_dev", d); } return d; } catch (e) { return "x"; } })();
 let baseSavedAt = 0; // 開いたときのデータ（またはこのスマホで最後に保存したデータ）の時刻
-const bookOut_ = (b, pid) => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating" && k !== "_th") o[k] = b[k]; o.pid = pid; return o; };
+const bookOut_ = (b, pid) => { const o = {}; for (const k in b) if (k !== "photo" && k !== "el" && k !== "pinned" && k !== "updating" && k !== "_relocating" && k !== "_th" && k !== "_offOpen") o[k] = b[k]; o.pid = pid; return o; };
 function snapshot(){
   return {
     v: 1, dev: DEV_ID, seq, shelfNo, curId: cur ? cur.id : null, savedAt: Date.now(), buyLog, shelfNames, shelfModels,
@@ -1589,7 +1594,7 @@ async function chooseCand(b, c){
   lookQ.push(async () => {
     try {
       const res = await call("lookupAsins", [{id: b.id, asin: c.asin, title: c.title, image: c.image, rank: c.rank, genre: c.genre || null}]);
-      const r = res[0]; ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error"].forEach(k => delete b[k]);
+      const r = res[0]; ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","uTop","uN"].forEach(k => delete b[k]);
       Object.assign(b, r); b.status = "done"; if (!b.costManual) b.cost = autoCost(b); remember(b);
     } catch (e) { showBanner(String(e.message || e)); }
     b.updating = false; renderAll();
@@ -1602,7 +1607,7 @@ async function relookPrices(p, books){
     const res = await call("lookupAsins", books.map(b => ({id: b.id, asin: b.asin, title: b.title, image: b.image, rank: b.rank})));
     for (const r of res){
       const b = books.find(x => x.id === r.id); if (!b) continue;
-      ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error"].forEach(k => delete b[k]);
+      ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","uTop","uN"].forEach(k => delete b[k]);
       Object.assign(b, r); b.status = "done"; delete b.recheck;
     }
   } catch (e) { books.forEach(b => { b.status = "done"; delete b.recheck; if (!b.error) b.error = String(e.message || e); }); }
@@ -1667,7 +1672,7 @@ async function lookup(p, books){
  *  ・まとめて窓口：10秒に1回、20冊ずつ（ためてから送るので毎回ほぼ20冊）
  *  ・1冊ずつ窓口：2秒に1回（まとめて窓口の順番待ちの間に別枠で進める）
  * の2つで同時に進める。 */
-const PRICE_FIELDS = ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","pv"];
+const PRICE_FIELDS = ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","uTop","uN","pv"];
 const priceQ = []; let batchBusy = false, singleBusy = false, lastBatchAt = 0, batchTimer = null;
 /* 上・下・続編・改訂版などの候補も価格を調べる（候補のどれかが利益商品ならヒットにするため） */
 function queueCands(b){
@@ -2387,6 +2392,33 @@ const rrNote = b => b.reread ? '<div class="note">🔁 Sonnetで読み直しま�
 var cardObs = ("IntersectionObserver" in window) ? new IntersectionObserver(es => es.forEach(e => { const el = e.target, b = el._b; el._near = e.isIntersecting; if (!e.isIntersecting || !b) return;
   if (el._stale){ el._stale = false; updateCard(b); }
   if (b.box && b.photo && !b.photo.cv && !b._th && el._thumbs && el._thumbs.querySelector(".thph")) wantPhoto(b.photo); }), {rootMargin: "1200px 0px"}) : null;
+/* 中古の出品者の詳細（安い順に5人まで）（2026-12-30）：「詳細」を押したときだけサーバーに聞く。同じ本は10分間覚えておく */
+const offCache = new Map(); // asin → {at, r} / {busy:true}
+const OFF_COND = {acceptable: "可", good: "良い", very_good: "非常に良い", mint: "ほぼ新品", like_new: "ほぼ新品", new: "新品"};
+function offHtml(b){
+  if (!b._offOpen || !b.asin) return "";
+  if (Array.isArray(b.uTop)) return offRows(b.uTop.map(x => ({price: x[0], sub: {a: "acceptable", g: "good", v: "very_good", m: "mint"}[x[1]] || x[1], fba: !!x[2]})), b.uN, "検索したときの情報"); // 検索のときにもらっておいた上位5人（すぐ出る）（2026-12-30）
+  const c = offCache.get(b.asin);
+  if (!c || c.busy) return '<div class="offlist"><div class="onote"><span class="spinner"></span>出品者の情報を調べています…</div></div>';
+  const r = c.r || {};
+  if (r.err) return '<div class="offlist"><div class="onote">' + esc(r.err) + '</div></div>';
+  return offRows(r.offers || [], r.total, "今調べた情報");
+}
+function offRows(xs, total, when){
+  if (!xs.length) return '<div class="offlist"><div class="onote">中古の出品者はいません（' + when + '）</div></div>';
+  return '<div class="offlist">' + xs.map((x, i) => '<div class="orow"><span class="op">' + (i + 1) + ". " + yen(x.price) + '</span><span class="oc">' + esc(OFF_COND[x.sub] || x.sub || "—") + '</span><span class="of">' + (x.fba ? "FBA" : "自己発送") + (x.cart ? ' <span class="ocart">カート</span>' : "") + "</span>" + "</div>").join("") +
+    '<div class="onote">中古の出品 全' + (total || xs.length) + "件のうち、安い順に" + xs.length + "件（値段は送料込み・ポイント引き・" + when + "）</div></div>";
+}
+async function toggleOffers(b){
+  b._offOpen = !b._offOpen; updateCard(b);
+  if (!b._offOpen || Array.isArray(b.uTop)) return; // 検索のときにもらっておいた本は、サーバーに聞かない
+  const a = b.asin, c = offCache.get(a);
+  if (c && (c.busy || (c.r && !c.r.err && Date.now() - c.at < 600000))) return;
+  offCache.set(a, {busy: true}); updateCard(b);
+  let r; try { r = await call("offersDetail", a); } catch (e) { r = {err: "通信できませんでした（電波を確認してください）"}; }
+  offCache.set(a, {at: Date.now(), r: r || {err: "出品者の情報を取得できませんでした"}});
+  photos.forEach(p => p.books.forEach(x => { if (x.asin === a && x._offOpen && x.el) updateCard(x); }));
+}
 function makeCard(b){
   const el = document.createElement("div"); el.className = "card";
   el.innerHTML = '<div class="row1"><div class="thumbs"></div><div class="body"></div></div>';
@@ -2453,7 +2485,7 @@ function updateCard(b){
     // 利益・中古・新品を1列に並べて、カードの大きさはそのままでグラフを大きくする（2026-12-30）
     '<div class="grid g3"><div class="box profit' + pc(pNo) + '" title="利益（' + (b.sell != null ? "出品価格 " + yen(b.sell) + " で計算" : sellBasisText(b) + "で計算") + '）"><span>利益（' + (b.sell != null ? "出品価格" : sellBasisText(b).replace("の最安", "")) + '）</span><b>' + yen(pNo) + "</b></div>" +
     '<div class="box"><span>中古（可以外）</span><b>' + yen(b.priceUsedNoAcc) + '</b></div>' + (newIsCheapest(b) ? '<div class="box newlow"><span>新品（最安）</span><b>' : '<div class="box"><span>新品</span><b>') + yen(b.priceNew) + "</b></div></div>" +
-    '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + "</div>" +
+    '<div class="conds">' + condTxt + (b.priceCollectible != null ? "　コレクター " + yen(b.priceCollectible) : "") + (b.asin ? '<button class="offbtn">' + (b._offOpen ? "閉じる" : "詳細") + "</button>" : "") + "</div>" + offHtml(b) +
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50, 55].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
@@ -2468,6 +2500,7 @@ function updateCard(b){
   const sc = el._body.querySelector(".scancard"); if (sc) sc.onclick = () => { startScan(b); startLive(); };
   const sk = el._body.querySelector(".scankb"); if (sk) sk.onclick = () => { startScan(b); openManual(); };
   bindSplit(); bindGTabs(el._body, b.asin);
+  const ob = el._body.querySelector(".offbtn"); if (ob) ob.onclick = e => { e.stopPropagation(); toggleOffers(b); };
   const gim = el._body.querySelector("img.graph"); if (gim){ if (visObs){ gim._vis = false; visObs.observe(gim); const cg = el._body.querySelector("img.cgraph"); if (cg){ cg._vis = false; visObs.observe(cg); } } else gim.src = cardGraphSrc(b.asin); gim.onclick = () => openGraph(b.asin);  if (preObs) preObs.observe(gim); const cg2 = el._body.querySelector("img.cgraph"); if (cg2) paintCntEl(cg2, kgData.get(b.asin + "|" + cRange(b.asin) + "|c")); } // このカードの出品者数グラフだけ描く // 指が触れた瞬間に取り始める
   el._body.querySelectorAll(".cand").forEach(btn => btn.onclick = () => chooseCand(b, b.cands[+btn.dataset.i]));
   const again = el._body.querySelector(".candagain"); if (again) again.onclick = () => { b.showCands = true; updateCard(b); };
@@ -2850,7 +2883,7 @@ async function onScan(code){
     "・中古（可以外）" + yen(r.priceUsedNoAcc) + "・利益 " + yen(pr) + "</div></div></div>" +
     '<div class="sbtns">' + (t ? '<button class="main rep">表示中の本をこの本に置き換える</button>' : "") + '<a href="' + keepaPage(r.asin) + '">Keepa</a></div>');
   if (t) $("#scanRes .rep").onclick = () => {
-    ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","cands"].forEach(k => delete t[k]);
+    ["priceNew","priceUsed","priceCollectible","priceUsedNoAcc","offersUsed","ptsNoAcc","fees","feeBase","error","uTop","uN","cands"].forEach(k => delete t[k]);
     const keep = {id: t.id, photo: t.photo, el: t.el, box: t.box, t: t.t, a: t.a, pub: t.pub, v: t.v, conf: t.conf, cost: t.costManual ? t.cost : autoCost(r), costManual: t.costManual};
     delete t.sell; // 別の本に置き換えたら、入れた出品価格は消す
     Object.assign(t, r, keep, {status: "done", chosen: true});
