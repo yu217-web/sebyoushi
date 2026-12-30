@@ -149,9 +149,12 @@
   #gview .gvin{background:#fff;border-radius:12px;padding:10px;width:100%;max-width:1000px}
   #gview .gvhead{display:flex;gap:8px;align-items:center;margin-bottom:8px} #gview .gvhead span{flex:1} #gview .gvhead .gtabs{margin:0}
   #gview #gvClose{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px}
-  #gview img{width:100%;aspect-ratio:25/15;object-fit:contain;display:block;background:#fff} #gview .gvnote{font-size:12px;color:#666;margin-top:6px}
+  #gview img{width:100%;aspect-ratio:95/48;object-fit:contain;display:block;background:#fff} #gview .gvnote{font-size:12px;color:#666;margin-top:6px}
   .cgraph{width:100%;aspect-ratio:10/3;object-fit:contain;margin-top:4px;border-radius:8px;border:1px solid var(--line);background:#fff}
-  .graph{width:calc(100% + 62px);margin-left:-62px;aspect-ratio:25/15;object-fit:contain;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
+  /* グラフの右の説明（色の見本・値段）の余白を切って、そのぶん線の部分を大きく見せる（2026-12-30）。画像は横950×縦480でもらい、右の150px（説明）を枠の外に出す */
+  .gwrap{position:relative;width:calc(100% + 62px);margin-left:-62px;aspect-ratio:25/15;overflow:hidden;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
+  .gwrap::after{content:"Keepa";position:absolute;right:4px;bottom:2px;font-size:9px;color:#888;background:rgba(255,255,255,.8);padding:0 3px;border-radius:3px;pointer-events:none}
+  .graph{display:block;width:118.75%;max-width:none;height:100%;object-fit:fill;background:#fff}
   .card.flash{animation:flash 1.6s ease-out} @keyframes flash{0%,40%{box-shadow:0 0 0 4px var(--sel)}100%{box-shadow:none}}
   .btns{display:flex;gap:6px;margin-top:8px}
   .btns a,.btns button{flex:1;text-align:center;text-decoration:none;padding:10px 4px;border-radius:10px;font-weight:700;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -341,7 +344,7 @@ const keepaPage = asin => "https://keepa.com/#!product/5-" + asin;
 /* Keepaグラフの期間（3か月・1年・3年・全期間）。全部のカードで同じ期間にそろえる */
 const G_RANGES = [[90, "3か月"], [365, "1年"], [1095, "3年"], [3650, "全期間"]];
 let gRange = 365; // いつも「1年」から見る（2026-12-18 ユーザーの希望）
-const keepaGraph = (asin, big, rg) => "https://graph.keepa.com/pricehistory.png?asin=" + asin + "&domain=co.jp&used=1&salesrank=1&range=" + (rg || gRange) + (big ? "&width=1000&height=600" : "") + "&d=" + new Date().toISOString().slice(0, 10).replace(/-/g, ""); // 日付を付けて、古いグラフ（ランキングの線がないもの）がスマホに残らないようにする
+const keepaGraph = (asin, big, rg) => "https://graph.keepa.com/pricehistory.png?asin=" + asin + "&domain=co.jp&used=1&salesrank=1&range=" + (rg || gRange) + (big ? "&width=950&height=480" : "&width=950&height=480") + "&d=" + new Date().toISOString().slice(0, 10).replace(/-/g, ""); // 日付を付けて、古いグラフ（ランキングの線がないもの）がスマホに残らないようにする
 /* カードの期間は本ごと。切り替えたらその本のグラフだけ取りに行く（ほかのカードは1年のまま）（2026-12-20） */
 const cardR = {}; const cRange = a => cardR[a] || 365;
 const gTabs = (asin) => '<div class="gtabs">' + G_RANGES.map(([d, t]) => '<button data-d="' + d + '"' + (d === (asin ? cRange(asin) : gRange) ? ' class="on"' : "") + ">" + t + "</button>").join("") + "</div>";
@@ -352,7 +355,7 @@ function setCardRange(asin, d, root){
 }
 function setGRange(d){ gRange = d; try { localStorage.setItem("bbs_grange", String(d)); } catch (e) {}
   document.querySelectorAll("#gview .gtabs button").forEach(x => x.classList.toggle("on", +x.dataset.d === d));
-  const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex"){ const a = gi.dataset.asin; cardR[a] = d; paintCardGraphs(a); document.querySelectorAll('img.graph[data-asin="' + a + '"]').forEach(im => { const t = im.parentElement && im.parentElement.querySelector(".gtabs"); if (t) t.querySelectorAll("button").forEach(x => x.classList.toggle("on", +x.dataset.d === d)); }); loadBigGraph(a); } } // 大きい画面で変えた期間は、その本のカードにも反映
+  const gi = $("#gvImg"); if (gi && gi.dataset.asin && $("#gview").style.display === "flex"){ const a = gi.dataset.asin; cardR[a] = d; paintCardGraphs(a); document.querySelectorAll('img.graph[data-asin="' + a + '"]').forEach(im => { const t = im.closest(".body") && im.closest(".body").querySelector(".gtabs"); if (t) t.querySelectorAll("button").forEach(x => x.classList.toggle("on", +x.dataset.d === d)); }); loadBigGraph(a); } } // 大きい画面で変えた期間は、その本のカードにも反映
 function bindGTabs(root, asin){ root.querySelectorAll(".gtabs button").forEach(x => { x.onclick = e => { e.stopPropagation(); if (asin) setCardRange(asin, +x.dataset.d, root); else setGRange(+x.dataset.d); }; x.addEventListener("touchstart", () => { const a = asin || ($("#gvImg") && $("#gvImg").dataset.asin); if (a) fetchBig(a, false, +x.dataset.d); }, {passive: true}); }); } // 指が触れた瞬間に取り始める
 /* 大きいグラフは、KeepaのAPIキーが登録されていれば、ランキングの線つきのグラフをサーバー経由で取る（1枚1トークン）。なければ今までのグラフ */
 let kgSeq = 0; const kgMem = new Map(); // 一度取ったグラフはスマホの中に覚えておき、もう一度開いたときはすぐ出す
@@ -2454,7 +2457,7 @@ function updateCard(b){
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50, 55].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
-    (showG ? gTabs(b.asin) + '<img class="graph" loading="lazy" decoding="async" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '">' + (SHOW_CNT ? '<img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : '') + '' : "") +
+    (showG ? gTabs(b.asin) + '<div class="gwrap"><img class="graph" loading="lazy" decoding="async" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '"></div>' + (SHOW_CNT ? '<img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : '') + '' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
     '<button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
