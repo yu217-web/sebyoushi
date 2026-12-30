@@ -375,7 +375,8 @@ async function kgLoadCache(){
 setTimeout(kgLoadCache, 0);
 function fetchBig(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre).catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); fetchCnt(asin, true, rg); /* 出品者数は、いつもトークンの残し分を守って取る */ } return r; })); return kgMem.get(k); }
 /* 出品者数（新品・中古）のグラフ。値段のグラフが取れたあとに取る（2026-12-23） */
-function fetchCnt(asin, pre, rg){ rg = rg || gRange; const k = asin + "|" + rg + "|c"; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre, "cnt").catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
+const SHOW_CNT = false; // 出品者数のグラフは出さない（2026-12-30 ユーザーの希望）。取りにも行かないので、Keepaのトークンも使わない
+function fetchCnt(asin, pre, rg){ if (!SHOW_CNT) return Promise.resolve(null); rg = rg || gRange; const k = asin + "|" + rg + "|c"; if (!kgMem.has(k)) kgMem.set(k, call("keepaGraph", asin, rg, true, !!pre, "cnt").catch(() => null).then(r => { if (!(r && r.png)) kgMem.delete(k); else { kgData.set(k, "data:image/png;base64," + r.png); kgSave(k, r.png); paintCardGraphs(asin); } return r; })); return kgMem.get(k); }
 /* カードの小さいグラフも、ランキングの線つきが取れていればそれを出す（拡大しなくても波形が見える） */
 function cardGraphSrc(asin){ const rg = cRange(asin); return kgData.get(asin + "|" + rg) || keepaGraph(asin, false, rg); }
 function paintCardGraphs(asin){ document.querySelectorAll('img.graph[data-asin="' + asin + '"]').forEach(im => { if (!im._vis) return; const v = cardGraphSrc(asin); if (im.src !== v) im.src = v; }); paintCnt(asin); }
@@ -2275,7 +2276,8 @@ function visible(){
 }
 function paintList(){
   const list = $("#list");
-  const prof = b => profitOf(b, sellPrice(b)) ?? -1e9;
+  // 巻数や版・年を確認のヒットも、利益が出る巻・版のうち一番大きい利益で、普通のヒットと一緒に並べる（2026-12-30）
+  const prof = b => { if (b.status === "notfound" && volHit(b)) return Math.max(...b.cands.filter(c => c.pv != null && !(S.rank > 0 && c.rank != null && c.rank > S.rank)).map(c => candProfit(b, c) ?? -1e9)); return profitOf(b, sellPrice(b)) ?? -1e9; };
   // 触ってから20秒は並び順を変えない（ボタンを押した後に別の本がずれてくるのを防ぐ）。新しく増えた本は同じ棚の最後に付ける
   const key = filter + ":" + (filter === "shelf" ? "s" + curViewShelf() : cur ? cur.id : "");
   const frozen = list._key === key && Date.now() - anchorAt < 20000 && list._order;
@@ -2423,7 +2425,7 @@ function updateCard(b){
     '<div class="cost">仕入れ値 <input class="ci" type="number" inputmode="numeric" value="' + (b.cost ?? "") + '"> 円　<span>手数料 ' + yen(feesAt(b, myPrice ?? b.priceUsed ?? 0)) + (b.fees == null ? "（概算）" : "") + "</span></div>" +
     '<div class="costoff">' + (b.costOff ? "値札 " + yen(b.costBase) + " の" + b.costOff + "%引き　" : "割引：") + [10, 20, 30, 50, 55].map(v => '<button data-off="' + v + '" class="' + (b.costOff === v ? "on" : "") + '">' + v + '%引</button>').join("") + "</div>" +
     '<div class="cost">出品価格 <input class="si" type="number" inputmode="numeric" placeholder="' + (sellPrice(b) ?? "") + '" value="' + (b.sell ?? "") + '"> 円　<span>' + (b.sell != null ? '<button class="sclear">最安に戻す</button>' : "空欄なら" + sellBasisText(b)) + "</span></div>" +
-    (showG ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '"><img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : "") +
+    (showG ? gTabs(b.asin) + '<img class="graph" loading="lazy" alt="Keepaグラフ" data-asin="' + esc(b.asin) + '">' + (SHOW_CNT ? '<img class="cgraph" loading="lazy" alt="出品者数グラフ" style="display:none" data-asin="' + esc(b.asin) + '">' : '') + '' : "") +
     '<div class="btns"><a class="keepa" href="' + keepaPage(b.asin) + '">Keepa</a><a href="' + amazonPage(b.asin) + '">Amazon</a>' +
     '<button class="bought' + (markOf(b) === "bought" ? " on" : "") + '">仕入れた</button></div>';
   if (el._html === html) return; // 中身が同じなら作り直さない（画像の読み直しや位置ずれを防ぐ）
