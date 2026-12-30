@@ -17,6 +17,7 @@
   .shelfbar b{display:inline-block;font-size:22px;margin:0 8px} .shelfbar small{color:var(--muted);font-size:13px}
   .shelfbar button{border:0;background:var(--green);color:#fff;font-weight:700;font-size:15px;padding:12px 14px;border-radius:12px;flex:none}
   .shelfbar button.sub{background:var(--card);color:var(--green);border:1px solid var(--green);padding:11px 10px}
+  .shelfbar > *{min-width:0} @media (max-width:360px){.shelfbar{padding:8px;gap:4px} .shelfbar button{font-size:13px;padding:10px 8px} .shelfbar button.sub{padding:9px 6px} .shelfbar b{font-size:18px;margin:0 4px}} /* 2026-12-30：幅のせまいスマホで「次の棚へ」がはみ出していた */
   .shelfbar button:disabled{opacity:.35}
   .shelfnow{flex:1;text-align:center;line-height:1.2} .shelfnow .note{display:block} .shelfbar .shelfnow b{font-size:20px;margin:0 4px}
   #pager{position:sticky;top:0;z-index:5;background:var(--bg,#f6f5f2);padding:6px 0;display:flex;align-items:center;gap:6px}
@@ -103,7 +104,7 @@
   .badge{font-size:11px;padding:1px 7px;border-radius:99px;color:#fff} .bh{background:var(--hit)} .bm{background:var(--warn)} .bl{background:var(--bad)} .bn{background:#868e96}
   .ttl{font-weight:700;font-size:15px;margin:3px 0;line-height:1.35}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
-  .grid.g3{grid-template-columns:1.25fr 1fr 1fr;gap:5px} .g3 .box{padding:4px 6px} .g3 .box span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .g3 .box b{font-size:16px} .g3 .profit b{font-size:18px}
+  .grid.g3{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:5px} .g3 .box{padding:4px 6px;min-width:0;overflow:hidden} .g3 .box span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .g3 .box b{display:block;font-size:clamp(13px,4.2vw,16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .g3 .profit b{font-size:clamp(14px,4.6vw,18px)} /* 2026-12-30：幅のせまいスマホ（Android）で、値段が長いと横にはみ出して画面がずれていたのを直した */
   .box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
   .box span{display:block;font-size:11px;color:var(--muted)} .box b{font-size:17px}
   .profit b{font-size:20px} .profit.plus b{color:var(--hit)} .profit.minus b{color:var(--bad)}
@@ -113,7 +114,7 @@
   .conds{font-size:12px;color:var(--muted);margin-top:4px}
   .offbtn{margin-left:6px;font-size:12px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--green);vertical-align:middle}
   .offlist{margin-top:6px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;overflow:hidden}
-  .offlist .orow{display:flex;gap:6px;align-items:center;padding:5px 8px;border-top:1px solid var(--line)} .offlist .orow:first-child{border-top:0}
+  .offlist .orow{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center;padding:5px 8px;border-top:1px solid var(--line);min-width:0} .offlist .orow:first-child{border-top:0}
   .offlist .op{font-weight:700;font-size:14px;min-width:64px} .offlist .oc{min-width:62px} .offlist .of{color:var(--muted);flex:1} .offlist a{color:var(--green);font-size:11px}
   .offlist .onote{padding:6px 8px;color:var(--muted)} .offlist .ocart{font-size:10px;color:#fff;background:#f08804;border-radius:4px;padding:0 4px}
   .gtabs{display:flex;gap:6px;margin-top:8px} .gtabs button{flex:1;padding:6px 0;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px} .gtabs button.on{background:var(--keepa);color:#fff;border-color:var(--keepa)}
