@@ -1258,11 +1258,38 @@ async function addPhoto0(file, myShelf, release){
   if (p.banded){ p._allTiles = tiles; if (tiles.some(t => !t.cut)) p.tiles = tiles.filter(t => !t.cut); } // 確認しなくても、切れている段は読まない
   savePhotoImage(p); // 写真の保存はすぐ
   if (!RO && p.held){ // 段の確認まで読まずに待つ（次の棚へ進むときに確認して、検索を始める）（2026-12-29）
+    if (tiles._fail && !p._releaseAsked) retryBands(p); // 電波が悪くて段を探せなかった → 確認までのあいだに探し直す（2026-12-30）
     if (p._releaseAsked) releasePhoto(p); // 段がわかる前に確認が終わっていた
     photos.filter(x => x.held && x !== p).forEach(shrinkPhoto); // 確認待ちが4枚を超えたら、古い写真を小さくする（iPhoneが真っ暗にならないように）
     renderAll(); paintShelfBar(); saveSoon(); return;
   }
   startReading(p);
+}
+/* 電波が悪くて段を探せなかった写真を、確認を待っているあいだに探し直す（2026-12-30）
+ * 8秒ごと・最大10回。電波がないあいだは数えずに待つ。1回は25秒まで（それ以上は待たずに次へ）。
+ * 探している最中に確認が終わったら、その1回だけ待ってから読み始める（見つからなくても全部読む） */
+function retryBands(p, n){
+  n = n || 0; p._bandWait = true;
+  setTimeout(async () => {
+    if (!photos.includes(p) || !p.held || p.tiling || p.banded){ p._bandWait = false; return; }
+    if (navigator.onLine === false){ if (n < 40) retryBands(p, n); return; }
+    if (p._releaseAsked){ p._bandWait = false; return; }
+    p.tiling = true; renderAll();
+    let tiles = null;
+    try { tiles = await Promise.race([shelfTiles(p.cv, p.w, p.h), new Promise(r => setTimeout(() => r(null), 25000))]); } catch (e) { tiles = null; }
+    p.tiling = false;
+    if (!photos.includes(p)) return;
+    const ok = tiles && !tiles._fail;
+    if (ok && p.held){
+      p.tiles = tiles; p.banded = tiles.some(t => t.band);
+      if (p.banded){ p._allTiles = tiles; if (tiles.some(t => !t.cut)) p.tiles = tiles.filter(t => !t.cut); }
+      p.bandRetry = n + 1;
+    }
+    p._bandWait = false;
+    if (p._releaseAsked){ releasePhoto(p); return; }
+    if (!ok && n < 9) retryBands(p, n + 1);
+    renderAll(); saveSoon();
+  }, 8000);
 }
 /* 読み取り（検索）を始める */
 async function startReading(p){
@@ -1313,8 +1340,8 @@ function reviewHeld(){
       $("#rpTitle").textContent = photoLabel(p) + "（" + (i + 1) + "/" + list.length + "枚）";
       $("#rpPrev").disabled = i === 0;
       if (!rr){
-        $("#rpSub").textContent = p.tiling ? "段を探しています…（このまま進めます。切れている段は外して読みます）" : "この写真は、段で区切れませんでした。全部読みます";
-        if (p.tiling) timer = setTimeout(draw, 700);
+        $("#rpSub").textContent = p._bandWait ? "電波が弱くて、段をまだ探せていません。探し直しています…（このまま進めると、全部読みます）" : p.tiling ? "段を探しています…（このまま進めます。切れている段は外して読みます）" : "この写真は、段で区切れませんでした。全部読みます";
+        if (p.tiling || p._bandWait) timer = setTimeout(draw, 700);
       } else {
         $("#rpSub").textContent = "読まない段をタップ（切れている段は、はじめから「読まない」）";
         rr.forEach(r => {
@@ -1370,7 +1397,7 @@ async function shelfTiles(cv, w, h){
     c.width = Math.round(w * s); c.height = Math.round(h * s); c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height);
     const j = c.toDataURL("image/jpeg", 0.8).split(",")[1]; c.width = 0; c.height = 0;
     bands = await call("detectShelves", j);
-  } catch (e) { bands = []; }
+  } catch (e) { const g = gridTiles(w, h); g._fail = true; return g; } // 電波が悪くて段を探せなかった（AIが「段なし」と言ったのとは別）→ あとで探し直す（2026-12-30）
   // 整える：0〜1000の範囲・上から順・小さすぎる段は捨てる・重なりはまとめる
   let b = (bands || []).map(r => [Math.max(0, Math.min(r[0], r[1])), Math.min(1000, Math.max(r[0], r[1]))]).filter(r => r[1] - r[0] >= 60).sort((a, c) => a[0] - c[0]);
   const merged = []; for (const r of b){ const last = merged[merged.length - 1]; if (last && r[0] < last[1] - 30) last[1] = Math.max(last[1], r[1]); else merged.push(r.slice()); }
